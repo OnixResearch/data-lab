@@ -1,0 +1,124 @@
+{
+  "schema": "data-lab.bootstrap-evidence.v1",
+  "created_at": "2026-11-14T16:50:55.417828+00:00",
+  "scope": "Authored corpus records and labeling-unit budgets; curation, lineage exclusion and coverage only. No learner, training, measured cost, generalization or transfer experiment.",
+  "source_revision": null,
+  "source_revision_status": "Generated before the seed commit; exact implementation and build inputs are bound by source_sha256.",
+  "source_sha256": {
+    "Cargo.toml": "a0f02d354e5a3eb4907e0ae73e536fb129b7076bc60c46f81901a2c586cbde65",
+    "Cargo.lock": "c5fcaae94861d220490ffa2fbac2395977fa4e9de154e21d0e644211c290813f",
+    "rust-toolchain.toml": "b323b19900e4b811af0a8facce5ec11249ed135ae5a46ff5c0be90067521e11f",
+    "flake.nix": "d429bd37a0543de32ae90fd32fb646d02beb15729c2a8512375eb698d3f933d4",
+    "flake.lock": "c545c139b85b410770113109201ea6cba0481d0b931feaeaca485d9cd6515907",
+    ".github/workflows/ci.yml": "341372417ba111cb88a5085d85fa6cc009180d9f07e9242080e94121ef97dad4",
+    "src/fixture.rs": "5d5e3234139c65f7f0cd204dbc117f325f204b3af33f5d05c74e2eb7672b5ff3",
+    "src/lib.rs": "b0a10a028e18bce8701379338c4adb980fa104d12d6bede7df81af6160c33dbb",
+    "src/main.rs": "27a287747f6ed0f777cacc26fcd3d770e4d20a758271b3b2944562e159d72c40",
+    "tests/cli.rs": "20a4c5446b3f8d2b9dbbb18ab4a06805d4ca9d6769152162aa6a9d4f8021612f",
+    "tests/curation.rs": "ab4ec707b66a4b3b7bd4e3a27bcd9fe3578dfacfe6e0efe48dc1f7ea59b48c53"
+  },
+  "tool_versions": {
+    "rustc": "rustc 1.85.1 (4eb161250 2025-03-15)",
+    "cargo": "cargo 1.85.1 (d73d2caf9 2024-12-31)"
+  },
+  "tests_passed": 11,
+  "checks": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0,
+      "log": "format.log"
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "log": "clippy.log"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--all-targets"
+      ],
+      "exit_code": 0,
+      "log": "tests.log"
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--doc"
+      ],
+      "exit_code": 0,
+      "log": "doctests.log"
+    },
+    {
+      "command": [
+        "cargo",
+        "run",
+        "--locked",
+        "--",
+        "benchmark",
+        "--out",
+        "/workspace/scratch/678ac8be9b9f/data-lab-validation-runs/first"
+      ],
+      "exit_code": 0,
+      "log": "benchmark.log"
+    },
+    {
+      "command": [
+        "cargo",
+        "run",
+        "--locked",
+        "--",
+        "benchmark",
+        "--out",
+        "/workspace/scratch/678ac8be9b9f/data-lab-validation-runs/second"
+      ],
+      "exit_code": 0,
+      "log": "benchmark-repeat.log"
+    }
+  ],
+  "repeatability": {
+    "runs": 2,
+    "identical_artifacts": [
+      "inputs.json",
+      "results.json",
+      "summary.md",
+      "COMPLETE"
+    ]
+  },
+  "artifact_sha256": {
+    "inputs.json": "e004b243681eccba239bae0779c4cc721f2271a380111b3110d27adf0f3e7075",
+    "results.json": "71968829d312da9602564ce54de8b35f5ccf2b5e63c156087bc159ca306ad424",
+    "summary.md": "a28ff320e0edc297e6ce4f436ace5607318dde37f9587c5a8882d7bcc10e0863",
+    "COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "log_sha256": {
+    "format.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "clippy.log": "02db5a66fa0c60ca8618bd08aac556eac4f3ec863e8630a0d353dba6a0f6e126",
+    "tests.log": "2748e62b8ab2db416f81b2dc68f38514f35da0944e46965e9f3028595da89263",
+    "doctests.log": "0416438f13922ae51c67440abd8c496470d84a7fc2507675d7892c8b766e0cb5",
+    "benchmark.log": "b7349d3ebb990e9b7ee3b8bb153864df1d71a937310930d56ac2b117a8767661",
+    "benchmark-repeat.log": "39c4a27d149093c4b43cd3fad691b009cef8709a3268a2eb69e294098fe01bbe"
+  },
+  "nix_local": {
+    "status": "not_executed",
+    "reason": "Nix is not installed locally; remote CI qualification is recorded separately."
+  }
+}

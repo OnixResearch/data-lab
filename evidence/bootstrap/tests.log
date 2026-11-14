@@ -1,0 +1,36 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running unittests src/lib.rs (target/debug/deps/data_lab-65d4e6c43e6280ce)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/deps/data_lab-096f7689a555617c)
+
+running 2 tests
+test tests::malformed_arguments_are_rejected ... ok
+test tests::serialization_preserves_control_characters_and_unknown_values ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (target/debug/deps/cli-3aba8c842337ac39)
+
+running 2 tests
+test malformed_arguments_and_missing_parent_create_no_output ... ok
+test artifact_bytes_repeat_and_existing_runs_are_preserved ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/curation.rs (target/debug/deps/curation-34826a57f339d444)
+
+running 7 tests
+test malformed_or_unbounded_inputs_fail_before_selection ... ok
+test transitive_family_content_chain_is_quarantined_even_when_holdout_is_last ... ok
+test unaffordable_rows_are_retained_and_do_not_block_affordable_rows ... ok
+test zero_budget_accepts_only_explicitly_free_records_not_unknown_costs ... ok
+test unknown_cost_copy_cannot_block_a_later_known_cost_representative ... ok
+test matched_budget_changes_coverage_without_inventing_learning_outcomes ... ok
+test results_are_repeatable_and_holdout_cost_or_domain_does_not_rank_training ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
