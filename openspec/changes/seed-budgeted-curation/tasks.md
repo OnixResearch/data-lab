@@ -5,6 +5,6 @@
 - [x] Verify the pure core and meaningful invariant/failure tests.
 - [x] Verify fresh-directory publication and deterministic artifacts.
 - [x] Execute formatting, Clippy, 11 tests and repeated benchmark; retain exact evidence.
-- [ ] Execute and record the pinned Nix/CI qualification.
+- [x] Execute and record the pinned Nix/CI qualification.
 
-Update validation tasks only from observed evidence. Real corpus adapters, learner comparisons, physical costs and semantic-equivalence qualification remain future work.
+All seed tasks above are backed by [retained local and remote validation evidence](../../../evidence/bootstrap/README.md). The roadmap's real adapters, stronger evaluator/lineage/transport qualification and measured comparisons remain follow-on work.

@@ -54,3 +54,7 @@ The first real comparison should hold acquisition, labeling and training budgets
 - [Seed OpenSpec change](openspec/changes/seed-budgeted-curation/proposal.md)
 - [Executed bootstrap evidence](evidence/bootstrap/README.md)
 - [How the labs fit together](docs/lab-map.md)
+
+## Validation
+
+The seed passed 11 tests, formatting and Clippy with warnings denied. Two local runs produced byte-identical artifacts. [GitHub CI](https://github.com/OnixResearch/data-lab/actions/runs/43618037104) passed the pinned Nix checks, build and seed experiment on its Linux runner. [Retained evidence](evidence/bootstrap/README.md) records the exact scope, source hashes and results.
