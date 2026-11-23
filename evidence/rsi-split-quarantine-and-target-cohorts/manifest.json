@@ -1,0 +1,79 @@
+{
+  "schema": "data-lab.phase5-evidence.v1",
+  "change_id": "rsi-split-quarantine-and-target-cohorts",
+  "pinned_rsi_lab_revision": "8948b339cef809ab329aa8d6fe97968ffa9f9678",
+  "campaign_id": "beyond-rules-20261122",
+  "scope": "Transitive split quarantine for rsi-lab scenario pool manifests (audit-rsi-splits) and matched-budget oracle_distilled vs outcome_only_binary target cohort comparison (compare-target-cohorts). No live learner training, GPU execution, or production promotion ran in Data Lab.",
+  "source_revision": null,
+  "source_revision_status": "Generated before commit; exact source, tests, build inputs and output artifacts are bound by SHA-256.",
+  "source_sha256": {
+    "Cargo.toml": "a0f02d354e5a3eb4907e0ae73e536fb129b7076bc60c46f81901a2c586cbde65",
+    "Cargo.lock": "c5fcaae94861d220490ffa2fbac2395977fa4e9de154e21d0e644211c290813f",
+    "rust-toolchain.toml": "b323b19900e4b811af0a8facce5ec11249ed135ae5a46ff5c0be90067521e11f",
+    "flake.nix": "d429bd37a0543de32ae90fd32fb646d02beb15729c2a8512375eb698d3f933d4",
+    "flake.lock": "c545c139b85b410770113109201ea6cba0481d0b931feaeaca485d9cd6515907",
+    "src/lib.rs": "800a208bafade1be1f632001988ca4fbe20c755f93645580f15bf0c8c6eddbfc",
+    "src/json.rs": "4a967f3b86908def0b3197c8a99fd98fe98f146aa94e7a05b5df57b62cf0cd39",
+    "src/rsi_splits.rs": "92f38f26aa52ef862521c9f6633361397c25367cb301a1e40979d8982a0ffe30",
+    "src/cohorts.rs": "58c8992816af775ab6365bb0feae6bd0b9f1bf53137ce1bf74a6b320c8db077d",
+    "src/fixture.rs": "fd6f065042c0def6760a85dc706eb5980fe13f6f831c10ffa88282fae3279e5f",
+    "src/main.rs": "5f07ff9758e761fea88c9466be756f3a696ae3c784b8107601fb234579ebd27a",
+    "tests/cli.rs": "98dff79f1c6e637230b16231e796e8ed5c350cc716c8141d0c0f84b84a08a848",
+    "tests/curation.rs": "ab4ec707b66a4b3b7bd4e3a27bcd9fe3578dfacfe6e0efe48dc1f7ea59b48c53",
+    "tests/rsi_splits.rs": "8df894f38aaf32b6ce7d2b921ee834ff0a4169ded98f4a18f553f0b78d9d7af6",
+    "tests/target_cohorts.rs": "2e5f185adc674ebd18ed11da64c15da7bbb8233282a28e8d4dae4d2c652b1f60"
+  },
+  "tool_versions": {
+    "rustc": "rustc 1.85.1 (4eb161250 2025-03-15)",
+    "cargo": "cargo 1.85.1 (d73d2caf9 2024-12-31)",
+    "nix": "nix (Nix) 2.36.0"
+  },
+  "tests_passed": 24,
+  "checks": [
+    {
+      "command": ["cargo", "fmt", "--all", "--", "--check"],
+      "exit_code": 0
+    },
+    {
+      "command": ["cargo", "clippy", "--all-targets", "--locked", "--", "-D", "warnings"],
+      "exit_code": 0
+    },
+    {
+      "command": ["cargo", "test", "--locked", "--all-targets"],
+      "exit_code": 0
+    },
+    {
+      "command": ["cargo", "test", "--locked", "--doc"],
+      "exit_code": 0
+    },
+    {
+      "command": ["nix", "flake", "check", "--no-update-lock-file", "--option", "builders", ""],
+      "exit_code": 0
+    }
+  ],
+  "repeatability": {
+    "runs_per_command": 2,
+    "commands_verified_byte_identical": [
+      "benchmark",
+      "audit-rsi-splits",
+      "compare-target-cohorts"
+    ],
+    "benchmark_matches_bootstrap_evidence": true,
+    "identical_artifacts": [
+      "inputs.json",
+      "results.json",
+      "summary.md",
+      "COMPLETE"
+    ]
+  },
+  "artifact_sha256": {
+    "audit-rsi-splits/inputs.json": "828b9c54e8a98ba012fe933c51b43299edae6c3825966dfb25099c79161a0f20",
+    "audit-rsi-splits/results.json": "2750c8f2848adeb14941b17544735910d52fdd63f99c54f56e842a12afa4c5c9",
+    "audit-rsi-splits/summary.md": "fa187ff031f8e9ce2611d8f47ac24a73e1b688a14c63dd6b1b517ecb64127421",
+    "audit-rsi-splits/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "compare-target-cohorts/inputs.json": "250723433b4e268358f65a2f319d96e0469c54d0ceb1f59b02c1ef8a19f980c2",
+    "compare-target-cohorts/results.json": "fd0c33c899e184e351529d26590d29297505136baed0ba9769410708b1bbfb09",
+    "compare-target-cohorts/summary.md": "b82b9ff580b13ec79a7622cc520ad105e912645a054cc917efbabca63e36755e",
+    "compare-target-cohorts/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

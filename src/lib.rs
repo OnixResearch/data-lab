@@ -2,7 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod cohorts;
 pub mod fixture;
+pub mod json;
+pub mod rsi_splits;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Split {

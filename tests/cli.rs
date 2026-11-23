@@ -78,3 +78,105 @@ fn malformed_arguments_and_missing_parent_create_no_output() {
     assert!(!result.status.success());
     assert!(!missing.exists());
 }
+
+#[test]
+fn benchmark_preserves_exact_bootstrap_artifact_bytes() {
+    let temp = Temp::new();
+    let out = temp.0.join("bench");
+    let result = Command::new(env!("CARGO_BIN_EXE_data-lab"))
+        .args(["benchmark", "--out"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let bootstrap_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("evidence/bootstrap");
+    for name in ["inputs.json", "results.json", "summary.md", "COMPLETE"] {
+        assert_eq!(
+            fs::read(out.join(name)).unwrap(),
+            fs::read(bootstrap_dir.join(name)).unwrap(),
+            "benchmark artifact {name} drifted from pinned bootstrap evidence"
+        );
+    }
+}
+
+#[test]
+fn rsi_split_audit_and_target_cohort_cli_repeat_and_accept_external_json() {
+    let temp = Temp::new();
+    for (subcmd, input_flag) in [
+        ("audit-rsi-splits", "--manifest"),
+        ("compare-target-cohorts", "--input"),
+    ] {
+        let first = temp.0.join(format!("{subcmd}-1"));
+        let second = temp.0.join(format!("{subcmd}-2"));
+        for path in [&first, &second] {
+            let result = Command::new(env!("CARGO_BIN_EXE_data-lab"))
+                .args([subcmd, "--out"])
+                .arg(path)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{subcmd} failed: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
+        for name in ["inputs.json", "results.json", "summary.md", "COMPLETE"] {
+            assert_eq!(
+                fs::read(first.join(name)).unwrap(),
+                fs::read(second.join(name)).unwrap(),
+                "{subcmd} artifact {name} was not byte-identical across runs"
+            );
+        }
+        assert_eq!(fs::metadata(first.join("COMPLETE")).unwrap().len(), 0);
+
+        // Round-trip emitted inputs.json through the external file flag.
+        let from_file = temp.0.join(format!("{subcmd}-from-file"));
+        let result = Command::new(env!("CARGO_BIN_EXE_data-lab"))
+            .args([subcmd, input_flag])
+            .arg(first.join("inputs.json"))
+            .arg("--out")
+            .arg(&from_file)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{subcmd} {input_flag} failed: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        for name in ["inputs.json", "results.json", "summary.md", "COMPLETE"] {
+            assert_eq!(
+                fs::read(first.join(name)).unwrap(),
+                fs::read(from_file.join(name)).unwrap(),
+                "{subcmd} round-trip artifact {name} differed"
+            );
+        }
+
+        // Existing output directory is preserved and not overwritten.
+        let before = fs::read(first.join("results.json")).unwrap();
+        let overwrite = Command::new(env!("CARGO_BIN_EXE_data-lab"))
+            .args([subcmd, "--out"])
+            .arg(&first)
+            .output()
+            .unwrap();
+        assert!(!overwrite.status.success());
+        assert_eq!(before, fs::read(first.join("results.json")).unwrap());
+
+        // Malformed external JSON fails cleanly without creating output directory.
+        let bad_json = temp.0.join(format!("{subcmd}-bad.json"));
+        fs::write(&bad_json, "{\"schema\":\"wrong\"}").unwrap();
+        let bad_out = temp.0.join(format!("{subcmd}-bad-out"));
+        let failed = Command::new(env!("CARGO_BIN_EXE_data-lab"))
+            .args([subcmd, input_flag])
+            .arg(&bad_json)
+            .arg("--out")
+            .arg(&bad_out)
+            .output()
+            .unwrap();
+        assert!(!failed.status.success());
+        assert!(!bad_out.exists());
+    }
+}

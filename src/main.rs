@@ -7,27 +7,104 @@ use std::io::Write as IoWrite;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use data_lab::cohorts::{
+    compare_target_cohorts, parse_target_cohort_spec_json, target_cohort_results_json,
+    target_cohort_spec_json, target_cohort_summary_markdown,
+};
+use data_lab::json::{fmt_opt_u64, quoted, MAX_JSON_BYTES};
+use data_lab::rsi_splits::{
+    audit_rsi_splits, parse_rsi_split_manifest_json, rsi_split_audit_results_json,
+    rsi_split_audit_summary_markdown, rsi_split_manifest_json,
+};
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: authored corpus-curation comparison\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nLabeling units are authored estimates; no learner or physical cost is measured.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and RSI Lab cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner or GPU execution runs in Data Lab.\n";
 
+#[derive(Debug, PartialEq, Eq)]
 enum Command {
     Help,
     Benchmark(PathBuf),
+    AuditRsiSplits {
+        manifest: Option<PathBuf>,
+        out: PathBuf,
+    },
+    CompareTargetCohorts {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+}
+
+fn valid_path_arg(value: &str) -> bool {
+    !value.is_empty() && !value.starts_with('-')
+}
+
+fn parse_optional_input_and_out(
+    rest: &[String],
+    input_flag: &str,
+    usage: &str,
+) -> Result<(Option<PathBuf>, PathBuf), String> {
+    let mut input: Option<PathBuf> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut i = 0;
+    while i < rest.len() {
+        let flag = rest[i].as_str();
+        let Some(val) = rest.get(i + 1) else {
+            return Err(format!("missing value for {flag}; expected `{usage}`"));
+        };
+        if !valid_path_arg(val) {
+            return Err(format!(
+                "invalid path argument for {flag}; expected `{usage}`"
+            ));
+        }
+        if flag == "--out" {
+            if out.is_some() {
+                return Err(format!("duplicate --out flag; expected `{usage}`"));
+            }
+            out = Some(PathBuf::from(val));
+        } else if flag == input_flag {
+            if input.is_some() {
+                return Err(format!("duplicate {input_flag} flag; expected `{usage}`"));
+            }
+            input = Some(PathBuf::from(val));
+        } else {
+            return Err(format!("unexpected flag {flag}; expected `{usage}`"));
+        }
+        i += 2;
+    }
+    let Some(out_path) = out else {
+        return Err(format!("missing required --out; expected `{usage}`"));
+    };
+    Ok((input, out_path))
 }
 
 fn parse(args: &[String]) -> Result<Command, String> {
     match args {
         [arg] if arg == "--help" || arg == "-h" => Ok(Command::Help),
         [command, flag, path]
-            if command == "benchmark"
-                && flag == "--out"
-                && !path.is_empty()
-                && !path.starts_with('-') =>
+            if command == "benchmark" && flag == "--out" && valid_path_arg(path) =>
         {
             Ok(Command::Benchmark(PathBuf::from(path)))
         }
-        _ => Err("expected `benchmark --out NEW_DIRECTORY` or `--help`".into()),
+        [command, rest @ ..] if command == "audit-rsi-splits" => {
+            let (manifest, out) = parse_optional_input_and_out(
+                rest,
+                "--manifest",
+                "audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::AuditRsiSplits { manifest, out })
+        }
+        [command, rest @ ..] if command == "compare-target-cohorts" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "compare-target-cohorts [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::CompareTargetCohorts { input, out })
+        }
+        _ => Err(
+            "expected `benchmark --out NEW_DIRECTORY`, `audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY`, `compare-target-cohorts [--input FILE] --out NEW_DIRECTORY`, or `--help`"
+                .into(),
+        ),
     }
 }
 
@@ -40,36 +117,61 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match command {
+    let outcome = match command {
         Command::Help => {
             print!("{HELP}");
+            return ExitCode::SUCCESS;
+        }
+        Command::Benchmark(path) => benchmark(&path),
+        Command::AuditRsiSplits { manifest, out } => {
+            run_audit_rsi_splits(manifest.as_deref(), &out)
+        }
+        Command::CompareTargetCohorts { input, out } => {
+            run_compare_target_cohorts(input.as_deref(), &out)
+        }
+    };
+    match outcome {
+        Ok(summary) => {
+            print!("{summary}");
             ExitCode::SUCCESS
         }
-        Command::Benchmark(path) => match benchmark(&path) {
-            Ok(summary) => {
-                print!("{summary}");
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("data-lab: {error}");
-                ExitCode::FAILURE
-            }
-        },
+        Err(error) => {
+            eprintln!("data-lab: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 
-fn benchmark(path: &Path) -> Result<String, String> {
-    let scenario = fixture::curation();
-    let arms = compare(&scenario)?;
-    let inputs = input_json(&scenario);
-    let results = results_json(&scenario, &arms);
-    let summary = summary_markdown(&scenario, &arms);
+fn read_bounded_utf8(path: &Path) -> Result<String, String> {
+    let meta = fs::metadata(path)
+        .map_err(|e| format!("cannot inspect input file {}: {e}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!(
+            "input path {} is not a regular file",
+            path.display()
+        ));
+    }
+    if meta.len() > MAX_JSON_BYTES as u64 {
+        return Err(format!(
+            "input file {} exceeds maximum bounded size of {MAX_JSON_BYTES} bytes",
+            path.display()
+        ));
+    }
+    fs::read_to_string(path).map_err(|e| format!("cannot read input file {}: {e}", path.display()))
+}
+
+fn publish_artifacts(
+    path: &Path,
+    inputs: &str,
+    results: &str,
+    summary: &str,
+) -> Result<(), String> {
     fs::create_dir(path)
         .map_err(|e| format!("cannot create new output directory {}: {e}", path.display()))?;
     for (name, content) in [
-        ("inputs.json", inputs.as_str()),
-        ("results.json", results.as_str()),
-        ("summary.md", summary.as_str()),
+        ("inputs.json", inputs),
+        ("results.json", results),
+        ("summary.md", summary),
     ] {
         let mut file = OpenOptions::new()
             .write(true)
@@ -84,30 +186,47 @@ fn benchmark(path: &Path) -> Result<String, String> {
         .create_new(true)
         .open(path.join("COMPLETE"))
         .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
+    Ok(())
+}
+
+fn benchmark(path: &Path) -> Result<String, String> {
+    let scenario = fixture::curation();
+    let arms = compare(&scenario)?;
+    let inputs = input_json(&scenario);
+    let results = results_json(&scenario, &arms);
+    let summary = summary_markdown(&scenario, &arms);
+    publish_artifacts(path, &inputs, &results, &summary)?;
     Ok(summary)
 }
 
-fn quoted(value: &str) -> String {
-    let mut text = String::from("\"");
-    for ch in value.chars() {
-        match ch {
-            '"' => text.push_str("\\\""),
-            '\\' => text.push_str("\\\\"),
-            '\n' => text.push_str("\\n"),
-            '\r' => text.push_str("\\r"),
-            '\t' => text.push_str("\\t"),
-            ch if ch <= '\u{1f}' => {
-                write!(text, "\\u{:04x}", ch as u32).expect("String write");
-            }
-            ch => text.push(ch),
-        }
-    }
-    text.push('"');
-    text
+fn run_audit_rsi_splits(manifest_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let manifest = match manifest_path {
+        Some(path) => parse_rsi_split_manifest_json(&read_bounded_utf8(path)?)?,
+        None => fixture::rsi_splits_beyond_rules_r1(),
+    };
+    let result = audit_rsi_splits(&manifest)?;
+    let inputs = rsi_split_manifest_json(&manifest);
+    let results = rsi_split_audit_results_json(&result);
+    let summary = rsi_split_audit_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_compare_target_cohorts(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_target_cohort_spec_json(&read_bounded_utf8(path)?)?,
+        None => fixture::target_cohort_comparison_beyond_rules_r1(),
+    };
+    let result = compare_target_cohorts(&spec)?;
+    let inputs = target_cohort_spec_json(&spec);
+    let results = target_cohort_results_json(&result);
+    let summary = target_cohort_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
 }
 
 fn optional_number(value: Option<u64>) -> String {
-    value.map_or_else(|| "null".into(), |number| number.to_string())
+    fmt_opt_u64(value)
 }
 
 fn record_json(record: &Record) -> String {
@@ -197,8 +316,65 @@ mod tests {
             vec!["benchmark", "--out", ""],
             vec!["benchmark", "--out", "--bad"],
             vec!["benchmark", "--out", "x", "extra"],
+            vec!["audit-rsi-splits"],
+            vec!["audit-rsi-splits", "--manifest", "m.json"],
+            vec!["audit-rsi-splits", "--out", "a", "--out", "b"],
+            vec!["audit-rsi-splits", "--unknown", "x", "--out", "a"],
+            vec!["compare-target-cohorts"],
+            vec!["compare-target-cohorts", "--input", "-bad", "--out", "a"],
+            vec![
+                "compare-target-cohorts",
+                "--input",
+                "a",
+                "--input",
+                "b",
+                "--out",
+                "c",
+            ],
         ] {
-            assert!(parse(&args.into_iter().map(String::from).collect::<Vec<_>>()).is_err());
+            assert!(
+                parse(&args.into_iter().map(String::from).collect::<Vec<_>>()).is_err(),
+                "expected error for malformed args"
+            );
         }
+    }
+
+    #[test]
+    fn valid_subcommands_parse_cleanly() {
+        assert_eq!(
+            parse(&["audit-rsi-splits".into(), "--out".into(), "out-dir".into()]).unwrap(),
+            Command::AuditRsiSplits {
+                manifest: None,
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "audit-rsi-splits".into(),
+                "--manifest".into(),
+                "in.json".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::AuditRsiSplits {
+                manifest: Some(PathBuf::from("in.json")),
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "compare-target-cohorts".into(),
+                "--out".into(),
+                "out-dir".into(),
+                "--input".into(),
+                "spec.json".into()
+            ])
+            .unwrap(),
+            Command::CompareTargetCohorts {
+                input: Some(PathBuf::from("spec.json")),
+                out: PathBuf::from("out-dir")
+            }
+        );
     }
 }

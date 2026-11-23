@@ -4,16 +4,18 @@ Comparative experiments in how generated, retained and curated experiences affec
 
 The first executable is a dependency-free Rust corpus-curation experiment. It compares input-order selection with domain-balanced selection under one common labeling-unit budget. It checks selection mechanics, split isolation and complete exclusion accounting. No learner, model, external corpus or physical cost instrument runs in this seed.
 
-## Run the seed
+## Run the experiments
 
 ```sh
 nix develop
 cargo test --locked
 mkdir -p runs
 cargo run --locked -- benchmark --out runs/first-baseline
+cargo run --locked -- audit-rsi-splits --out runs/rsi-splits-audit
+cargo run --locked -- compare-target-cohorts --out runs/target-cohorts
 ```
 
-The output directory must be new and its parent must exist. The CLI writes `inputs.json`, `results.json`, `summary.md`, then an empty `COMPLETE` marker. The marker means the artifact set was published. Rust is pinned to 1.85.1; the Cargo commands also work outside Nix with that toolchain installed.
+External bounded JSON manifests/specs may also be passed via `--manifest FILE` (`audit-rsi-splits`) or `--input FILE` (`compare-target-cohorts`). The output directory must be new and its parent must exist. Each command writes `inputs.json`, `results.json`, `summary.md`, then an empty `COMPLETE` marker. The marker means the artifact set was published. Rust is pinned to 1.85.1; the Cargo commands also work outside Nix with that toolchain installed.
 
 ## What is implemented
 
@@ -26,6 +28,8 @@ The output directory must be new and its parent must exist. The CLI writes `inpu
 | Policies | `input-order` and `domain-balanced`, using the same eligibility gate, costs and budget |
 | Budget | Six authored labeling units; each eligible fixture record costs two units |
 | Results | All input rows, primary dispositions, duplicate links, lineage-component IDs, selection order, selected costs and domain counts |
+| RSI split quarantine (`audit-rsi-splits`) | Pure-Rust bounded JSON parser and undirected transitive closure over `scenario_id`, `seed`, `content_key`, and `lineage_group` across `train`/`val`/`lockbox`/`excluded` grounded in `rsi-lab @ 8948b339` (`R1 TRAIN`, `R1 VAL`, `A/A`, `beyond_rules_lockbox_reservation`, `exclusions_v54`) plus adversarial leak, duplicate, unknown-cost, and zero-cost fixtures |
+| Target cohort comparison (`compare-target-cohorts`) | Bounded comparison of `oracle_distilled` vs `outcome_only_binary` (`pure_binary`) under a matched 6-category aggregate budget retaining all failed, rejected, quarantined, duplicate, and unknown-cost attempts and separating intermediate curation metrics from independently checked held-out outcomes across distinct cohorts |
 
 Eight unique training rows are eligible: six algebra, one code and one planning. Both policies select three records and debit six units. Input order covers one of the three eligible domains; domain balancing covers all three. This authored result demonstrates the expected coverage tradeoff. It does not establish semantic diversity, learning gains, transfer, lower actual cost or an optimal selection policy.
 
@@ -52,7 +56,9 @@ The first real comparison should hold acquisition, labeling and training budgets
 - [Research roadmap](docs/roadmap.md)
 - [Contribution instructions](AGENTS.md)
 - [Seed OpenSpec change](openspec/changes/seed-budgeted-curation/proposal.md)
+- [RSI split quarantine and target-cohort OpenSpec change](openspec/changes/rsi-split-quarantine-and-target-cohorts/proposal.md)
 - [Executed bootstrap evidence](evidence/bootstrap/README.md)
+- [RSI split quarantine and target-cohort evidence](evidence/rsi-split-quarantine-and-target-cohorts/README.md)
 - [How the labs fit together](docs/lab-map.md)
 
 ## Validation
