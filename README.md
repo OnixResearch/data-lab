@@ -18,9 +18,14 @@ cargo run --locked -- import-rsi-cohort --out runs/rsi-cohort-import
 cargo run --locked -- compare-learner-cohorts --out runs/learner-cohorts
 cargo run --locked -- account-experience-costs --out runs/experience-costs
 cargo run --locked -- qualify-equivalence-keys --out runs/equivalence-keys
+cargo run --locked -- compare-hris-ontology --out runs/hris-ontology
+cargo run --locked -- compare-repo-survey --out runs/repo-survey
+cargo run --locked -- evaluate-drifting-distillation --out runs/drifting-distillation
+cargo run --locked -- evaluate-selfplay-pretraining --out runs/selfplay-pretraining
+cargo run --locked -- compare-relational-incontext --out runs/star-rtj
 ```
 
-External bounded JSON manifests/specs may also be passed via `--manifest FILE` (`audit-rsi-splits`) or `--input FILE` (`compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`). The output directory must be new and its parent must exist. Each command writes `inputs.json`, `results.json`, `summary.md`, then an empty `COMPLETE` marker. The marker means the artifact set was published. Rust is pinned to 1.85.1; the Cargo commands also work outside Nix with that toolchain installed.
+External bounded JSON manifests/specs may also be passed via `--manifest FILE` (`audit-rsi-splits`) or `--input FILE` (`compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`). The output directory must be new and its parent must exist. Each command writes `inputs.json`, `results.json`, `summary.md`, then an empty `COMPLETE` marker. The marker means the artifact set was published. Rust is pinned to 1.85.1; the Cargo commands also work outside Nix with that toolchain installed.
 
 ## What is implemented
 
@@ -40,6 +45,11 @@ External bounded JSON manifests/specs may also be passed via `--manifest FILE` (
 | Multi-cohort curation comparison (`compare-learner-cohorts`, `#2`) | Frozen pre-execution contract comparing curation arms across `>= 2` distinct `(learner_id, domain_id)` cohorts under matched `(acquisition, generation, labeling, filtering, training)` budgets, repeated paired/counterbalanced runs, input-order & no-change controls, incomplete-cost disqualification, retention checks, and separate per-cohort verdicts |
 | Full-funnel 6-dimension cost accounting (`account-experience-costs`, `#3`) | Bounded accounting across `attempted -> produced -> independently_checked -> unique -> eligible -> selected_accepted` keeping all 6 cost dimensions separate (`measured`/`derived`/`estimated`/`unknown`), preserving retries/failed/interrupted/rejected/duplicate work, deduplicating overlapping shared leases, tracking amortized rule-authoring labeling cost separately from selection debits, and reporting exact cost-per-accepted denominators |
 | Equivalence key qualification (`qualify-equivalence-keys`, `#4`) | Explicit separation of cryptographic SHA-256 content hashes, canonical normalized keys (`normalized_parent`), and administrative metadata keys; bounded transitive closure retaining cycles/aliases/descendants; canonical metadata conflict auditing without silent cheaper-duplicate substitution; adversarial collision/false-merge/false-split/bypass controls; and held-out selector-view isolation audit |
+| Effective-dated HRIS ontology comparison (`compare-hris-ontology`, `#6`) | Synthetic-only HRIS contract (`<= 8` tables, `<= 10,000` rows/instance, `<= 60` questions, `>= 2` discriminating database instances) comparing bare schema, independently curated synthetic metadata, and Auto Ontology (`NVIDIA/auto-ontology @ 9fba3244`), separating matched-scaffold from upstream no-tool-vs-tool comparisons, disabling primary exemplars, scoring `rev_1 -> rev_2` changed vs unaffected questions, accounting `#3` costs (`unknown != 0`), and emitting `GO`/`NO-GO`/`INCONCLUSIVE` |
+| Source-grounded repository-history survey (`compare-repo-survey`, `#7`) | Freezes `30..=100` public commits with verified FIPS 180-4 SHA-256 content hashes, transitive lineage and chronological split isolation, `diff_established`/`author_claimed`/`model_inferred` separation, exact `(commit_sha, file_path, span_id)` citation checks, prompt-injection and forced-choice failure accounting, default-off SSR (`arXiv:2510.08338v3`), quality-vs-coverage, reviewer correction time, `#3` costs, and review-only export framing (`Mneme #21`) |
+| Drifting dataset distillation evaluation (`evaluate-drifting-distillation`, `#8`) | Synthesized (distillation via drifting / distributional matching) vs selection-based curation under matched compute and storage budgets (`#2`, `#3`), enforcing split isolation (`#4`) on drifting reference statistics, separating intermediate coverage/compression/drift and synthesis failures from multi-cohort held-out outcomes, and keeping upstream ImageNet claims non-gating |
+| Zero-data self-play pretraining evaluation (`evaluate-selfplay-pretraining`, `#10`) | Full-funnel `#3` cost accounting across attempted, non-halting, invalid, trivial, duplicate, and usable programs comparing human-curated fixed corpora against zero-data UTM self-play and synthetic-seed curricula, with deterministic round-by-round collapse diagnostics, disjoint external held-out cohorts, and non-gating speculative provenance framing |
+| STAR RT-J relational in-context comparison (`compare-relational-incontext`, `#11`) | Strictly default-off (`execution_enabled = false`) bounded RelBench contract with pre-score pins, THE JOIN / RelBench lineage explicitly distinguishing LLM-generated from independently verified labels, matched `example_set_sha256` across a frozen example-budget grid, complete task reporting (evaluated/failure/abstention/unsupported schema), and strict rejection of upstream claims as acceptance targets |
 
 Eight unique training rows are eligible: six algebra, one code and one planning. Both policies select three records and debit six units. Input order covers one of the three eligible domains; domain balancing covers all three. This authored result demonstrates the expected coverage tradeoff. It does not establish semantic diversity, learning gains, transfer, lower actual cost or an optimal selection policy.
 
@@ -69,10 +79,12 @@ The first real comparison should hold acquisition, labeling and training budgets
 - [RSI split quarantine and target-cohort OpenSpec change](openspec/changes/rsi-split-quarantine-and-target-cohorts/proposal.md)
 - [Retained replay under corrections OpenSpec change](openspec/changes/retained-replay-under-corrections/proposal.md)
 - [Foundational cohort import, multi-cohort curation, cost accounting, and equivalence qualification OpenSpec change](openspec/changes/foundational-cohort-cost-equivalence/proposal.md)
+- [Research cohorts batch 2 OpenSpec change (`#6`, `#7`, `#8`, `#10`, `#11`)](openspec/changes/research-cohorts-ontology-survey-distillation-selfplay-rtj/proposal.md)
 - [Executed bootstrap evidence](evidence/bootstrap/README.md)
 - [RSI split quarantine and target-cohort evidence](evidence/rsi-split-quarantine-and-target-cohorts/README.md)
 - [Retained replay under corrections evidence](evidence/retained-replay-under-corrections/README.md)
 - [Foundational cohort import, multi-cohort curation, cost accounting, and equivalence evidence](evidence/foundational-cohort-cost-equivalence/README.md)
+- [Research cohorts batch 2 evidence (`#6`, `#7`, `#8`, `#10`, `#11`)](evidence/research-cohorts-batch2/README.md)
 - [How the labs fit together](docs/lab-map.md)
 
 ## Validation

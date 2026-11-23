@@ -1,0 +1,175 @@
+{
+  "schema": "data-lab.research-cohorts-batch2-evidence.v1",
+  "change_id": "research-cohorts-ontology-survey-distillation-selfplay-rtj",
+  "issues": [
+    6,
+    7,
+    8,
+    10,
+    11
+  ],
+  "pinned_references": {
+    "auto_ontology_repo": "NVIDIA/auto-ontology",
+    "auto_ontology_commit": "9fba32446a03a62290a4314a336e409fcfb61c52",
+    "auto_ontology_eval_repo": "NVIDIA/auto-ontology-eval",
+    "auto_ontology_eval_commit": "0b88bbdf751b1e853cc268567f7f783042538f1b",
+    "code_survey_repo": "eunomia-bpf/code-survey",
+    "code_survey_commit": "4f1e50bf4675042be7908ec12338bf4fce25aa90",
+    "ssr_repo": "pymc-labs/semantic-similarity-rating",
+    "ssr_commit": "86dcd2597c7824e4fd6546b884c5500c43a4b022",
+    "drifting_distillation_bookmark": "https://x.com/leothecurious/status/2122584139261943854",
+    "selfplay_zero_data_bookmark": "https://x.com/michaelyli_/status/2103534415033119001",
+    "star_rtj_paper": "https://arxiv.org/abs/2610.17867",
+    "star_rtj_code": "https://github.com/stanford-star/relational-transformer",
+    "star_rtj_weights": "https://huggingface.co/stanford-star/rt-j"
+  },
+  "scope": "Bounded deterministic contract harnesses for HRIS Auto Ontology comparison (#6), source-grounded repository-history surveys (#7), drifting dataset distillation (#8), zero-data self-play pretraining (#10), and default-off STAR RT-J RelBench comparison (#11). Pure deterministic dependency-free Rust core (unsafe_code = forbid); no live DB, LLM, GPU distillation/pretraining, or model/dataset download ran in Data Lab.",
+  "source_revision": null,
+  "source_revision_status": "Generated before commit; exact source, tests, build inputs and output artifacts are bound by SHA-256.",
+  "source_sha256": {
+    "Cargo.toml": "a0f02d354e5a3eb4907e0ae73e536fb129b7076bc60c46f81901a2c586cbde65",
+    "Cargo.lock": "c5fcaae94861d220490ffa2fbac2395977fa4e9de154e21d0e644211c290813f",
+    "rust-toolchain.toml": "b323b19900e4b811af0a8facce5ec11249ed135ae5a46ff5c0be90067521e11f",
+    "flake.nix": "d429bd37a0543de32ae90fd32fb646d02beb15729c2a8512375eb698d3f933d4",
+    "flake.lock": "c545c139b85b410770113109201ea6cba0481d0b931feaeaca485d9cd6515907",
+    "src/lib.rs": "3a555f97a73600f3fd91fd6b572e6b2a695cbc0115f9ff0a834c3e8a1fa19196",
+    "src/json.rs": "4a967f3b86908def0b3197c8a99fd98fe98f146aa94e7a05b5df57b62cf0cd39",
+    "src/sha256.rs": "8ad42af43a0fc34a171bf33f7e740782784b7efef763bd4763be9fe9413fc8f2",
+    "src/rsi_splits.rs": "92f38f26aa52ef862521c9f6633361397c25367cb301a1e40979d8982a0ffe30",
+    "src/cohorts.rs": "58c8992816af775ab6365bb0feae6bd0b9f1bf53137ce1bf74a6b320c8db077d",
+    "src/replay.rs": "89f08a096060bc5b33c28627258b97ad4dc6197bd905329050a57cc0150a63b1",
+    "src/rsi_import.rs": "5136e943bf9ae0004243e26d4d965b8611bd67398c51e09273be24ae76ab4fed",
+    "src/learner_cohorts.rs": "3e251d4019377969fa30ba6147a2f4e8009ae822ec098905b947047623b9dfc6",
+    "src/cost_accounting.rs": "0b7c9fdac9c8a2013439f992420d12b77d1915bb5cc9ba67566cc5b687ae5563",
+    "src/equivalence.rs": "31caa06735462f74467ec4b398717394747e46c2137fad99d5cd644fd0a55a5e",
+    "src/hris_ontology.rs": "7a64191ded53e0d2b25d7c46116795273a415b71a4b98c396dc6ff6920c12609",
+    "src/repo_survey.rs": "75a3f5e2c1fc1cc586fbe5183aff3fbb15262ec58ba5ba0b66f5dbb98f933dca",
+    "src/drifting_distillation.rs": "2fa360be6f8581b5016e3cdd9b6acea2d8b6a4079ab016a586875885a2c7824c",
+    "src/selfplay_pretraining.rs": "8a50d40be282a5746a1a728c194abaa5670f629e9aefe16cac1867b4fb708b9a",
+    "src/star_rtj.rs": "73375f923466ccbebb04c5518a8c9198be89fdea6b3460047a2a07f8a86eaed4",
+    "src/fixture.rs": "51e430fa7c80a64e651009a380b6096b18886440536d1ef1041065fe09689890",
+    "src/fixture_batch2.rs": "90a76aeb5985310fc14c7e56d786329059a9f8ca3456499a249534c5e16cace4",
+    "src/main.rs": "14b21dc45fe4109a15f2bca93470cafc8864f6c9f83151e5818c85bf1c6cac97",
+    "tests/cli.rs": "a31567c650912b1d38e968893db654b210e16cc81ce6cce91983ae868294faa5",
+    "tests/curation.rs": "ab4ec707b66a4b3b7bd4e3a27bcd9fe3578dfacfe6e0efe48dc1f7ea59b48c53",
+    "tests/rsi_splits.rs": "8df894f38aaf32b6ce7d2b921ee834ff0a4169ded98f4a18f553f0b78d9d7af6",
+    "tests/target_cohorts.rs": "2e5f185adc674ebd18ed11da64c15da7bbb8233282a28e8d4dae4d2c652b1f60",
+    "tests/replay_policies.rs": "e28aaa39798865a55aff8bd9245c0ed1984869f453653061bd7ce3dbeaa5b215",
+    "tests/rsi_import.rs": "0b3f56d6e9e90177afa15e2dc0cf39cffccb87cb25133699bf20f252091d1e5b",
+    "tests/learner_cohorts.rs": "ee35024aa3ac9ab242e7fa4eb440da7b233c1c3ce82a2c5e4ba1b71688d7bb2d",
+    "tests/cost_accounting.rs": "ee44d8ec06113745a7c9dd432b76431dd48e516658753b54c883ffcd13becdb7",
+    "tests/equivalence.rs": "309326878d3d3a9e621d2de9df00c3e63ca00d8ed6fc8ad01cb50daad15bfe05",
+    "tests/hris_ontology.rs": "9f18ff996d08862014f3e8e7f951033952722cd6e77e5f36446490c99dcdbb10",
+    "tests/repo_survey.rs": "789d85003db8142669020789b3683d073f5da520e04c75735876738657a2825e",
+    "tests/drifting_distillation.rs": "41e61d9170db13155b71d145539ed729bcc0441823cbbd037775ab28c563e8ba",
+    "tests/selfplay_pretraining.rs": "e3efca8f7c7e74d400148c99a1af66ff5d39b27d45d5edc20bbcacbf38d4a449",
+    "tests/star_rtj.rs": "b305cb024d88e188f31eb31e48fe9c02d67e46eef33c6eef8d817a2247208c59"
+  },
+  "tool_versions": {
+    "rustc": "rustc 1.85.1 (4eb161250 2025-03-15)",
+    "cargo": "cargo 1.85.1 (d73d2caf9 2024-12-31)",
+    "nix": "nix (Nix) 2.36.0"
+  },
+  "tests_passed": 65,
+  "checks": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--all-targets",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--all-targets"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--doc"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "nix",
+        "flake",
+        "check",
+        "--no-update-lock-file",
+        "--option",
+        "builders",
+        ""
+      ],
+      "exit_code": 0
+    }
+  ],
+  "repeatability": {
+    "runs_per_command": 2,
+    "commands_verified_byte_identical": [
+      "benchmark",
+      "audit-rsi-splits",
+      "compare-target-cohorts",
+      "compare-replay-policies",
+      "import-rsi-cohort",
+      "compare-learner-cohorts",
+      "account-experience-costs",
+      "qualify-equivalence-keys",
+      "compare-hris-ontology",
+      "compare-repo-survey",
+      "evaluate-drifting-distillation",
+      "evaluate-selfplay-pretraining",
+      "compare-relational-incontext"
+    ],
+    "existing_retained_evidence_byte_identical": true,
+    "identical_artifacts": [
+      "inputs.json",
+      "results.json",
+      "summary.md",
+      "COMPLETE"
+    ]
+  },
+  "artifact_sha256": {
+    "compare-hris-ontology/inputs.json": "ae9a5a7a6fc9889cbf2442c32163aba7d7b658b2718dfeda89eddc287e165872",
+    "compare-hris-ontology/results.json": "aac4648621fc44a9010061c87ed1643935eab1ead1a87e8f4f1ae720e5f31fc5",
+    "compare-hris-ontology/summary.md": "15ee39892ae41ecbc1b34eae802d7eec7ebffbbbe29104b2489ae21273d6733e",
+    "compare-hris-ontology/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "compare-repo-survey/inputs.json": "3482e51ab84e8a3601c768c62f78a9cd09c9369cf99f5a61463e4eb7cad6b03b",
+    "compare-repo-survey/results.json": "7c698efb5530d28393ea06aa6ec5067d11eb1e3c69259a3d72255a8272a50be2",
+    "compare-repo-survey/summary.md": "e7e21fcfc7b8cdb44b72238f9a7d5b893e846b578745d40956045cf536387916",
+    "compare-repo-survey/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "evaluate-drifting-distillation/inputs.json": "4ae514ebe243624c1f214db00a860430c1d5b8f860715b94359a07990dec7f0b",
+    "evaluate-drifting-distillation/results.json": "6f175fef99ab525d7e1d6711f99b18b6d0765e90c1d3f03a487d791b1f287cc9",
+    "evaluate-drifting-distillation/summary.md": "e4285617c491660bc2c38c6e7bf359f80c287f46b92c257bee6ffd9da9269cc9",
+    "evaluate-drifting-distillation/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "evaluate-selfplay-pretraining/inputs.json": "84be199884054c939af32e007a4742328d80337ea8e62fd77b98027bfdca769b",
+    "evaluate-selfplay-pretraining/results.json": "19af1636161dc16cef1f3475efa9267856d3c10d6e9e80ef6cb44cc460806cf9",
+    "evaluate-selfplay-pretraining/summary.md": "7240f9f5c4cfccc2126b83e8ec9bcec03eb3a1c6b83ade2243f72c514e798b61",
+    "evaluate-selfplay-pretraining/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "compare-relational-incontext/inputs.json": "45f2d0e48d1f2a1da664dc07251d8ca5a0286a6f4c21b1acf8b34b93a22f1fe8",
+    "compare-relational-incontext/results.json": "21cdb1e67a80a90ef2873d58a6c50da13c6ce605cb2157552911a90fd27c8dbc",
+    "compare-relational-incontext/summary.md": "672aa52304af648e7be8053b9c0cabb8e66432453a2f0bd3272c377c1c3bf135",
+    "compare-relational-incontext/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

@@ -15,10 +15,19 @@ use data_lab::cost_accounting::{
     account_experience_costs, cost_accounting_input_json, cost_accounting_results_json,
     cost_accounting_summary_markdown, parse_cost_accounting_json,
 };
+use data_lab::drifting_distillation::{
+    drifting_distillation_input_json, drifting_distillation_results_json,
+    drifting_distillation_summary_markdown, evaluate_drifting_distillation,
+    parse_drifting_distillation_json,
+};
 use data_lab::equivalence::{
     equivalence_qualification_input_json, equivalence_qualification_results_json,
     equivalence_qualification_summary_markdown, parse_equivalence_qualification_json,
     qualify_equivalence_keys,
+};
+use data_lab::hris_ontology::{
+    compare_hris_ontology, hris_ontology_input_json, hris_ontology_results_json,
+    hris_ontology_summary_markdown, parse_hris_ontology_json,
 };
 use data_lab::json::{fmt_opt_u64, quoted, MAX_JSON_BYTES};
 use data_lab::learner_cohorts::{
@@ -30,6 +39,10 @@ use data_lab::replay::{
     compare_replay_policies, parse_replay_policy_spec_json, replay_policy_results_json,
     replay_policy_spec_json, replay_policy_summary_markdown,
 };
+use data_lab::repo_survey::{
+    compare_repo_survey, parse_repo_survey_json, repo_survey_input_json, repo_survey_results_json,
+    repo_survey_summary_markdown,
+};
 use data_lab::rsi_import::{
     import_rsi_cohort, parse_rsi_cohort_import_json, rsi_cohort_import_input_json,
     rsi_cohort_import_results_json, rsi_cohort_import_summary_markdown,
@@ -38,9 +51,18 @@ use data_lab::rsi_splits::{
     audit_rsi_splits, parse_rsi_split_manifest_json, rsi_split_audit_results_json,
     rsi_split_audit_summary_markdown, rsi_split_manifest_json,
 };
+use data_lab::selfplay_pretraining::{
+    evaluate_selfplay_pretraining, parse_selfplay_pretraining_json,
+    selfplay_pretraining_input_json, selfplay_pretraining_results_json,
+    selfplay_pretraining_summary_markdown,
+};
+use data_lab::star_rtj::{
+    compare_relational_incontext, parse_star_rtj_json, star_rtj_input_json, star_rtj_results_json,
+    star_rtj_summary_markdown,
+};
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: bounded corpus-curation and RSI Lab cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner or GPU execution runs in Data Lab.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -71,6 +93,26 @@ enum Command {
         out: PathBuf,
     },
     QualifyEquivalenceKeys {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    CompareHrisOntology {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    CompareRepoSurvey {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    EvaluateDriftingDistillation {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    EvaluateSelfPlayPretraining {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    CompareRelationalInContext {
         input: Option<PathBuf>,
         out: PathBuf,
     },
@@ -183,8 +225,48 @@ fn parse(args: &[String]) -> Result<Command, String> {
             )?;
             Ok(Command::QualifyEquivalenceKeys { input, out })
         }
+        [command, rest @ ..] if command == "compare-hris-ontology" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "compare-hris-ontology [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::CompareHrisOntology { input, out })
+        }
+        [command, rest @ ..] if command == "compare-repo-survey" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "compare-repo-survey [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::CompareRepoSurvey { input, out })
+        }
+        [command, rest @ ..] if command == "evaluate-drifting-distillation" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::EvaluateDriftingDistillation { input, out })
+        }
+        [command, rest @ ..] if command == "evaluate-selfplay-pretraining" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::EvaluateSelfPlayPretraining { input, out })
+        }
+        [command, rest @ ..] if command == "compare-relational-incontext" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "compare-relational-incontext [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::CompareRelationalInContext { input, out })
+        }
         _ => Err(
-            "expected `benchmark --out NEW_DIRECTORY`, `audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY`, `compare-target-cohorts [--input FILE] --out NEW_DIRECTORY`, `compare-replay-policies [--input FILE] --out NEW_DIRECTORY`, `import-rsi-cohort [--input FILE] --out NEW_DIRECTORY`, `compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY`, `account-experience-costs [--input FILE] --out NEW_DIRECTORY`, `qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY`, or `--help`"
+            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`) or `--help`"
                 .into(),
         ),
     }
@@ -223,6 +305,21 @@ fn main() -> ExitCode {
         }
         Command::QualifyEquivalenceKeys { input, out } => {
             run_qualify_equivalence_keys(input.as_deref(), &out)
+        }
+        Command::CompareHrisOntology { input, out } => {
+            run_compare_hris_ontology(input.as_deref(), &out)
+        }
+        Command::CompareRepoSurvey { input, out } => {
+            run_compare_repo_survey(input.as_deref(), &out)
+        }
+        Command::EvaluateDriftingDistillation { input, out } => {
+            run_evaluate_drifting_distillation(input.as_deref(), &out)
+        }
+        Command::EvaluateSelfPlayPretraining { input, out } => {
+            run_evaluate_selfplay_pretraining(input.as_deref(), &out)
+        }
+        Command::CompareRelationalInContext { input, out } => {
+            run_compare_relational_incontext(input.as_deref(), &out)
         }
     };
     match outcome {
@@ -385,6 +482,80 @@ fn run_qualify_equivalence_keys(input_path: Option<&Path>, out: &Path) -> Result
     Ok(summary)
 }
 
+fn run_compare_hris_ontology(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_hris_ontology_json(&read_bounded_utf8(path)?)?,
+        None => fixture::hris_ontology_comparison_v1(),
+    };
+    let result = compare_hris_ontology(&spec)?;
+    let inputs = hris_ontology_input_json(&spec);
+    let results = hris_ontology_results_json(&result);
+    let summary = hris_ontology_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_compare_repo_survey(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_repo_survey_json(&read_bounded_utf8(path)?)?,
+        None => fixture::repo_history_survey_v1(),
+    };
+    let result = compare_repo_survey(&spec)?;
+    let inputs = repo_survey_input_json(&spec);
+    let results = repo_survey_results_json(&result);
+    let summary = repo_survey_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_evaluate_drifting_distillation(
+    input_path: Option<&Path>,
+    out: &Path,
+) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_drifting_distillation_json(&read_bounded_utf8(path)?)?,
+        None => fixture::drifting_distillation_v1(),
+    };
+    let result = evaluate_drifting_distillation(&spec)?;
+    let inputs = drifting_distillation_input_json(&spec);
+    let results = drifting_distillation_results_json(&result);
+    let summary = drifting_distillation_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_evaluate_selfplay_pretraining(
+    input_path: Option<&Path>,
+    out: &Path,
+) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_selfplay_pretraining_json(&read_bounded_utf8(path)?)?,
+        None => fixture::selfplay_pretraining_v1(),
+    };
+    let result = evaluate_selfplay_pretraining(&spec)?;
+    let inputs = selfplay_pretraining_input_json(&spec);
+    let results = selfplay_pretraining_results_json(&result);
+    let summary = selfplay_pretraining_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_compare_relational_incontext(
+    input_path: Option<&Path>,
+    out: &Path,
+) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_star_rtj_json(&read_bounded_utf8(path)?)?,
+        None => fixture::star_rtj_comparison_v1(),
+    };
+    let result = compare_relational_incontext(&spec)?;
+    let inputs = star_rtj_input_json(&spec);
+    let results = star_rtj_results_json(&result);
+    let summary = star_rtj_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
 fn optional_number(value: Option<u64>) -> String {
     fmt_opt_u64(value)
 }
@@ -506,6 +677,17 @@ mod tests {
             vec!["compare-learner-cohorts", "--input", "-bad", "--out", "a"],
             vec!["account-experience-costs", "--out", "a", "--out", "b"],
             vec!["qualify-equivalence-keys", "--unknown", "x", "--out", "a"],
+            vec!["compare-hris-ontology"],
+            vec!["compare-repo-survey", "--input", "-bad", "--out", "a"],
+            vec!["evaluate-drifting-distillation", "--out", "a", "--out", "b"],
+            vec![
+                "evaluate-selfplay-pretraining",
+                "--unknown",
+                "x",
+                "--out",
+                "a",
+            ],
+            vec!["compare-relational-incontext", "--input", "x"],
         ] {
             assert!(
                 parse(&args.into_iter().map(String::from).collect::<Vec<_>>()).is_err(),
@@ -611,6 +793,68 @@ mod tests {
             ])
             .unwrap(),
             Command::QualifyEquivalenceKeys {
+                input: None,
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "compare-hris-ontology".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::CompareHrisOntology {
+                input: None,
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "compare-repo-survey".into(),
+                "--input".into(),
+                "s.json".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::CompareRepoSurvey {
+                input: Some(PathBuf::from("s.json")),
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "evaluate-drifting-distillation".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::EvaluateDriftingDistillation {
+                input: None,
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "evaluate-selfplay-pretraining".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::EvaluateSelfPlayPretraining {
+                input: None,
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "compare-relational-incontext".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::CompareRelationalInContext {
                 input: None,
                 out: PathBuf::from("out-dir")
             }

@@ -4,14 +4,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub mod cohorts;
 pub mod cost_accounting;
+pub mod drifting_distillation;
 pub mod equivalence;
 pub mod fixture;
+pub mod fixture_batch2;
+pub mod hris_ontology;
 pub mod json;
 pub mod learner_cohorts;
 pub mod replay;
+pub mod repo_survey;
 pub mod rsi_import;
 pub mod rsi_splits;
+pub mod selfplay_pretraining;
 pub mod sha256;
+pub mod star_rtj;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Split {

@@ -33,6 +33,11 @@ use crate::rsi_splits::{ContentKeyKind, RsiSplit, RsiSplitManifest, RsiSplitRow,
 use crate::sha256::sha256_hex;
 use crate::{Record, Scenario, Split};
 
+pub use crate::fixture_batch2::{
+    drifting_distillation_v1, hris_ontology_comparison_v1, repo_history_survey_v1,
+    selfplay_pretraining_v1, star_rtj_comparison_v1,
+};
+
 pub fn curation() -> Scenario {
     let mut records: Vec<_> = (1..=6)
         .map(|n| Record {
