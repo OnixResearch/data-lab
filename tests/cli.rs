@@ -109,6 +109,7 @@ fn rsi_split_audit_and_target_cohort_cli_repeat_and_accept_external_json() {
     for (subcmd, input_flag) in [
         ("audit-rsi-splits", "--manifest"),
         ("compare-target-cohorts", "--input"),
+        ("compare-replay-policies", "--input"),
     ] {
         let first = temp.0.join(format!("{subcmd}-1"));
         let second = temp.0.join(format!("{subcmd}-2"));

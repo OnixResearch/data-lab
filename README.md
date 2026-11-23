@@ -13,9 +13,10 @@ mkdir -p runs
 cargo run --locked -- benchmark --out runs/first-baseline
 cargo run --locked -- audit-rsi-splits --out runs/rsi-splits-audit
 cargo run --locked -- compare-target-cohorts --out runs/target-cohorts
+cargo run --locked -- compare-replay-policies --out runs/replay-policies
 ```
 
-External bounded JSON manifests/specs may also be passed via `--manifest FILE` (`audit-rsi-splits`) or `--input FILE` (`compare-target-cohorts`). The output directory must be new and its parent must exist. Each command writes `inputs.json`, `results.json`, `summary.md`, then an empty `COMPLETE` marker. The marker means the artifact set was published. Rust is pinned to 1.85.1; the Cargo commands also work outside Nix with that toolchain installed.
+External bounded JSON manifests/specs may also be passed via `--manifest FILE` (`audit-rsi-splits`) or `--input FILE` (`compare-target-cohorts`, `compare-replay-policies`). The output directory must be new and its parent must exist. Each command writes `inputs.json`, `results.json`, `summary.md`, then an empty `COMPLETE` marker. The marker means the artifact set was published. Rust is pinned to 1.85.1; the Cargo commands also work outside Nix with that toolchain installed.
 
 ## What is implemented
 
@@ -30,6 +31,7 @@ External bounded JSON manifests/specs may also be passed via `--manifest FILE` (
 | Results | All input rows, primary dispositions, duplicate links, lineage-component IDs, selection order, selected costs and domain counts |
 | RSI split quarantine (`audit-rsi-splits`) | Pure-Rust bounded JSON parser and undirected transitive closure over `scenario_id`, `seed`, `content_key`, and `lineage_group` across `train`/`val`/`lockbox`/`excluded` grounded in `rsi-lab @ 8948b339` (`R1 TRAIN`, `R1 VAL`, `A/A`, `beyond_rules_lockbox_reservation`, `exclusions_v54`) plus adversarial leak, duplicate, unknown-cost, and zero-cost fixtures |
 | Target cohort comparison (`compare-target-cohorts`) | Bounded comparison of `oracle_distilled` vs `outcome_only_binary` (`pure_binary`) under a matched 6-category aggregate budget retaining all failed, rejected, quarantined, duplicate, and unknown-cost attempts and separating intermediate curation metrics from independently checked held-out outcomes across distinct cohorts |
+| Retained/replayed experience policies (`compare-replay-policies`) | Bounded comparison of `naive-fifo-replay`, `uncorrected-priority-replay`, and `retraction-aware-balanced-replay` under delayed corrections, transitive retraction lineage, supersession, paired original/changed-policy controls, and strictly matched separate `(storage, labeling, training)` budgets referencing `memory-lab @ 0b1a557a` and `rsi-lab @ a667d4e8` |
 
 Eight unique training rows are eligible: six algebra, one code and one planning. Both policies select three records and debit six units. Input order covers one of the three eligible domains; domain balancing covers all three. This authored result demonstrates the expected coverage tradeoff. It does not establish semantic diversity, learning gains, transfer, lower actual cost or an optimal selection policy.
 
@@ -57,8 +59,10 @@ The first real comparison should hold acquisition, labeling and training budgets
 - [Contribution instructions](AGENTS.md)
 - [Seed OpenSpec change](openspec/changes/seed-budgeted-curation/proposal.md)
 - [RSI split quarantine and target-cohort OpenSpec change](openspec/changes/rsi-split-quarantine-and-target-cohorts/proposal.md)
+- [Retained replay under corrections OpenSpec change](openspec/changes/retained-replay-under-corrections/proposal.md)
 - [Executed bootstrap evidence](evidence/bootstrap/README.md)
 - [RSI split quarantine and target-cohort evidence](evidence/rsi-split-quarantine-and-target-cohorts/README.md)
+- [Retained replay under corrections evidence](evidence/retained-replay-under-corrections/README.md)
 - [How the labs fit together](docs/lab-map.md)
 
 ## Validation

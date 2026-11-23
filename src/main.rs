@@ -12,13 +12,17 @@ use data_lab::cohorts::{
     target_cohort_spec_json, target_cohort_summary_markdown,
 };
 use data_lab::json::{fmt_opt_u64, quoted, MAX_JSON_BYTES};
+use data_lab::replay::{
+    compare_replay_policies, parse_replay_policy_spec_json, replay_policy_results_json,
+    replay_policy_spec_json, replay_policy_summary_markdown,
+};
 use data_lab::rsi_splits::{
     audit_rsi_splits, parse_rsi_split_manifest_json, rsi_split_audit_results_json,
     rsi_split_audit_summary_markdown, rsi_split_manifest_json,
 };
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: bounded corpus-curation and RSI Lab cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner or GPU execution runs in Data Lab.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and RSI Lab cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner or GPU execution runs in Data Lab.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -29,6 +33,10 @@ enum Command {
         out: PathBuf,
     },
     CompareTargetCohorts {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    CompareReplayPolicies {
         input: Option<PathBuf>,
         out: PathBuf,
     },
@@ -101,8 +109,16 @@ fn parse(args: &[String]) -> Result<Command, String> {
             )?;
             Ok(Command::CompareTargetCohorts { input, out })
         }
+        [command, rest @ ..] if command == "compare-replay-policies" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "compare-replay-policies [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::CompareReplayPolicies { input, out })
+        }
         _ => Err(
-            "expected `benchmark --out NEW_DIRECTORY`, `audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY`, `compare-target-cohorts [--input FILE] --out NEW_DIRECTORY`, or `--help`"
+            "expected `benchmark --out NEW_DIRECTORY`, `audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY`, `compare-target-cohorts [--input FILE] --out NEW_DIRECTORY`, `compare-replay-policies [--input FILE] --out NEW_DIRECTORY`, or `--help`"
                 .into(),
         ),
     }
@@ -128,6 +144,9 @@ fn main() -> ExitCode {
         }
         Command::CompareTargetCohorts { input, out } => {
             run_compare_target_cohorts(input.as_deref(), &out)
+        }
+        Command::CompareReplayPolicies { input, out } => {
+            run_compare_replay_policies(input.as_deref(), &out)
         }
     };
     match outcome {
@@ -221,6 +240,19 @@ fn run_compare_target_cohorts(input_path: Option<&Path>, out: &Path) -> Result<S
     let inputs = target_cohort_spec_json(&spec);
     let results = target_cohort_results_json(&result);
     let summary = target_cohort_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_compare_replay_policies(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_replay_policy_spec_json(&read_bounded_utf8(path)?)?,
+        None => fixture::replay_under_corrections_v1(),
+    };
+    let result = compare_replay_policies(&spec)?;
+    let inputs = replay_policy_spec_json(&spec);
+    let results = replay_policy_results_json(&result);
+    let summary = replay_policy_summary_markdown(&result);
     publish_artifacts(out, &inputs, &results, &summary)?;
     Ok(summary)
 }
@@ -331,6 +363,17 @@ mod tests {
                 "--out",
                 "c",
             ],
+            vec!["compare-replay-policies"],
+            vec!["compare-replay-policies", "--input", "-bad", "--out", "a"],
+            vec![
+                "compare-replay-policies",
+                "--input",
+                "a",
+                "--input",
+                "b",
+                "--out",
+                "c",
+            ],
         ] {
             assert!(
                 parse(&args.into_iter().map(String::from).collect::<Vec<_>>()).is_err(),
@@ -373,6 +416,20 @@ mod tests {
             .unwrap(),
             Command::CompareTargetCohorts {
                 input: Some(PathBuf::from("spec.json")),
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "compare-replay-policies".into(),
+                "--out".into(),
+                "out-dir".into(),
+                "--input".into(),
+                "replay.json".into()
+            ])
+            .unwrap(),
+            Command::CompareReplayPolicies {
+                input: Some(PathBuf::from("replay.json")),
                 out: PathBuf::from("out-dir")
             }
         );

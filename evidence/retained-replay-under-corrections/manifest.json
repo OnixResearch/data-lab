@@ -1,0 +1,82 @@
+{
+  "schema": "data-lab.issue5-evidence.v1",
+  "change_id": "retained-replay-under-corrections",
+  "pinned_owners": {
+    "memory_lab_repo": "OnixResearch/memory-lab",
+    "memory_lab_revision": "0b1a557a",
+    "rsi_lab_repo": "OnixResearch/rsi-lab",
+    "rsi_lab_revision": "a667d4e89f82a0af880b218bee5380abbc8aaf9e"
+  },
+  "scope": "Bounded comparison of naive-fifo-replay, uncorrected-priority-replay, and retraction-aware-balanced-replay under delayed corrections, transitive retraction lineage, supersession, paired original/changed-policy controls, and strictly matched separate (storage, labeling, training) budgets. No memory store, compiler, or replay trainer ran in Data Lab.",
+  "source_revision": null,
+  "source_revision_status": "Generated before commit; exact source, tests, build inputs and output artifacts are bound by SHA-256.",
+  "source_sha256": {
+    "Cargo.toml": "a0f02d354e5a3eb4907e0ae73e536fb129b7076bc60c46f81901a2c586cbde65",
+    "Cargo.lock": "c5fcaae94861d220490ffa2fbac2395977fa4e9de154e21d0e644211c290813f",
+    "rust-toolchain.toml": "b323b19900e4b811af0a8facce5ec11249ed135ae5a46ff5c0be90067521e11f",
+    "flake.nix": "d429bd37a0543de32ae90fd32fb646d02beb15729c2a8512375eb698d3f933d4",
+    "flake.lock": "c545c139b85b410770113109201ea6cba0481d0b931feaeaca485d9cd6515907",
+    "src/lib.rs": "c87cd567ff9304ca9c3ca42527a1111aacfff950bcd4a8b7146cbac601fb76b6",
+    "src/json.rs": "4a967f3b86908def0b3197c8a99fd98fe98f146aa94e7a05b5df57b62cf0cd39",
+    "src/rsi_splits.rs": "92f38f26aa52ef862521c9f6633361397c25367cb301a1e40979d8982a0ffe30",
+    "src/cohorts.rs": "58c8992816af775ab6365bb0feae6bd0b9f1bf53137ce1bf74a6b320c8db077d",
+    "src/replay.rs": "89f08a096060bc5b33c28627258b97ad4dc6197bd905329050a57cc0150a63b1",
+    "src/fixture.rs": "bef14839c3004b674ad26a61ee657c7b6a77ac3e62eb8383d540d99640410d11",
+    "src/main.rs": "f7ebfe81bbaccc3e7f950979f196d13f2f76c483eaa74c017c622966960ff3d1",
+    "tests/cli.rs": "cb37350a10014052c0d82b849fe9cb77e273e0757d70ad01d04cfa4ebd0dd527",
+    "tests/curation.rs": "ab4ec707b66a4b3b7bd4e3a27bcd9fe3578dfacfe6e0efe48dc1f7ea59b48c53",
+    "tests/rsi_splits.rs": "8df894f38aaf32b6ce7d2b921ee834ff0a4169ded98f4a18f553f0b78d9d7af6",
+    "tests/target_cohorts.rs": "2e5f185adc674ebd18ed11da64c15da7bbb8233282a28e8d4dae4d2c652b1f60",
+    "tests/replay_policies.rs": "e28aaa39798865a55aff8bd9245c0ed1984869f453653061bd7ce3dbeaa5b215"
+  },
+  "tool_versions": {
+    "rustc": "rustc 1.85.1 (4eb161250 2025-03-15)",
+    "cargo": "cargo 1.85.1 (d73d2caf9 2024-12-31)",
+    "nix": "nix (Nix) 2.36.0"
+  },
+  "tests_passed": 31,
+  "checks": [
+    {
+      "command": ["cargo", "fmt", "--all", "--", "--check"],
+      "exit_code": 0
+    },
+    {
+      "command": ["cargo", "clippy", "--all-targets", "--locked", "--", "-D", "warnings"],
+      "exit_code": 0
+    },
+    {
+      "command": ["cargo", "test", "--locked", "--all-targets"],
+      "exit_code": 0
+    },
+    {
+      "command": ["cargo", "test", "--locked", "--doc"],
+      "exit_code": 0
+    },
+    {
+      "command": ["nix", "flake", "check", "--no-update-lock-file", "--option", "builders", ""],
+      "exit_code": 0
+    }
+  ],
+  "repeatability": {
+    "runs_per_command": 2,
+    "commands_verified_byte_identical": [
+      "benchmark",
+      "audit-rsi-splits",
+      "compare-target-cohorts",
+      "compare-replay-policies"
+    ],
+    "benchmark_matches_bootstrap_evidence": true,
+    "identical_artifacts": [
+      "inputs.json",
+      "results.json",
+      "summary.md",
+      "COMPLETE"
+    ]
+  },
+  "artifact_sha256": {
+    "compare-replay-policies/inputs.json": "d954fad77c4a0e0929f6e9fad205577e638eb4646f03439dee3739afb34e9388",
+    "compare-replay-policies/results.json": "3416c0b0c9c5bd2e1e594edf89fc47368017442b424ef9108359927119be319f",
+    "compare-replay-policies/summary.md": "6d5c10a971d82b206700d8609263c87b96b1d299bd302defccbc4ec0d09def34",
+    "compare-replay-policies/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
