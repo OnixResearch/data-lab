@@ -119,6 +119,10 @@ fn rsi_split_audit_and_target_cohort_cli_repeat_and_accept_external_json() {
         ("evaluate-drifting-distillation", "--input"),
         ("evaluate-selfplay-pretraining", "--input"),
         ("compare-relational-incontext", "--input"),
+        ("import-jev-decisions", "--input"),
+        ("import-marin-mochi", "--input"),
+        ("compare-tagging-passes", "--input"),
+        ("qualify-ssr", "--input"),
     ] {
         let first = temp.0.join(format!("{subcmd}-1"));
         let second = temp.0.join(format!("{subcmd}-2"));

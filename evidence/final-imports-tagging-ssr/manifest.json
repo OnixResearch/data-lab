@@ -1,0 +1,188 @@
+{
+  "schema": "data-lab.final-imports-tagging-ssr-evidence.v1",
+  "change_id": "external-imports-tagging-and-ssr-qualification",
+  "issues": [
+    9,
+    12,
+    13,
+    14
+  ],
+  "pinned_references": {
+    "jev_decisions_bookmark": "https://x.com/MaziyarPanahi/status/2118418069920088298",
+    "jev_dataset_url_located": false,
+    "marin_mochi_hf_repo": "https://huggingface.co/open-athena/Marin-Mochi-535B-A23B",
+    "marin_mochi_blog": "https://openathena.ai/blog/marin-mochi-pretraining-checkpoints/",
+    "marin_mochi_bookmark": "https://x.com/dlwh/status/2122799840057004296",
+    "marin_tokenizer_repo": "marin-community/marin-tokenizer",
+    "marin_tokenizer_revision": "a5ca45f2feb6c959bd87b81689aa7279b5bdcaa2",
+    "marin_license_spdx": "OpenMDW-1.1",
+    "tagging_reviewed_data_lab_commit": "b669405fa4bb0582963de8e1340c53bf5f67707d",
+    "tagging_explanation_post": "https://x.com/zachlieberman/status/2124175861632909619",
+    "tagging_sorting_post": "https://x.com/zachlieberman/status/2123798766218006875",
+    "tagging_earlier_tool_post": "https://x.com/zachlieberman/status/2115223648839631046",
+    "ssr_paper": "https://arxiv.org/abs/2510.08338v3",
+    "ssr_repo": "pymc-labs/semantic-similarity-rating",
+    "ssr_commit": "86dcd2597c7824e4fd6546b884c5500c43a4b022",
+    "ssr_tag": "v1.1.0",
+    "ssr_license_conflict": "LICENSE=Apache-2.0 vs README/pyproject.toml=MIT",
+    "ssr_version_mismatch": "__init__.py=1.0.0 vs tag=v1.1.0"
+  },
+  "scope": "Bounded deterministic contract harnesses for public Jev 720k decision dataset import (#9), default-off Marin Mochi intermediate-checkpoint import (#12), first-pass vs two-stage folder-rulebook filing (#13), and pinned Semantic Similarity Rating qualification (#14). Pure deterministic dependency-free Rust core (unsafe_code = forbid); zero network downloads, weight pulls, X/Instagram scraping, commercial embedding APIs, or live survey LLMs executed in Data Lab.",
+  "source_revision": null,
+  "source_revision_status": "Generated before commit; exact source, tests, build inputs and output artifacts are bound by SHA-256.",
+  "source_sha256": {
+    "Cargo.toml": "a0f02d354e5a3eb4907e0ae73e536fb129b7076bc60c46f81901a2c586cbde65",
+    "Cargo.lock": "c5fcaae94861d220490ffa2fbac2395977fa4e9de154e21d0e644211c290813f",
+    "rust-toolchain.toml": "b323b19900e4b811af0a8facce5ec11249ed135ae5a46ff5c0be90067521e11f",
+    "flake.nix": "d429bd37a0543de32ae90fd32fb646d02beb15729c2a8512375eb698d3f933d4",
+    "flake.lock": "c545c139b85b410770113109201ea6cba0481d0b931feaeaca485d9cd6515907",
+    "src/lib.rs": "36ad4799377878ae4e933f01fb46adee443f1366eee65d41aa02d3a1d9c85fac",
+    "src/json.rs": "4a967f3b86908def0b3197c8a99fd98fe98f146aa94e7a05b5df57b62cf0cd39",
+    "src/sha256.rs": "8ad42af43a0fc34a171bf33f7e740782784b7efef763bd4763be9fe9413fc8f2",
+    "src/rsi_splits.rs": "92f38f26aa52ef862521c9f6633361397c25367cb301a1e40979d8982a0ffe30",
+    "src/cohorts.rs": "58c8992816af775ab6365bb0feae6bd0b9f1bf53137ce1bf74a6b320c8db077d",
+    "src/replay.rs": "89f08a096060bc5b33c28627258b97ad4dc6197bd905329050a57cc0150a63b1",
+    "src/rsi_import.rs": "5136e943bf9ae0004243e26d4d965b8611bd67398c51e09273be24ae76ab4fed",
+    "src/learner_cohorts.rs": "3e251d4019377969fa30ba6147a2f4e8009ae822ec098905b947047623b9dfc6",
+    "src/cost_accounting.rs": "0b7c9fdac9c8a2013439f992420d12b77d1915bb5cc9ba67566cc5b687ae5563",
+    "src/equivalence.rs": "31caa06735462f74467ec4b398717394747e46c2137fad99d5cd644fd0a55a5e",
+    "src/hris_ontology.rs": "7a64191ded53e0d2b25d7c46116795273a415b71a4b98c396dc6ff6920c12609",
+    "src/repo_survey.rs": "75a3f5e2c1fc1cc586fbe5183aff3fbb15262ec58ba5ba0b66f5dbb98f933dca",
+    "src/drifting_distillation.rs": "2fa360be6f8581b5016e3cdd9b6acea2d8b6a4079ab016a586875885a2c7824c",
+    "src/selfplay_pretraining.rs": "8a50d40be282a5746a1a728c194abaa5670f629e9aefe16cac1867b4fb708b9a",
+    "src/star_rtj.rs": "73375f923466ccbebb04c5518a8c9198be89fdea6b3460047a2a07f8a86eaed4",
+    "src/jev_decisions.rs": "21d1035d2dc98853447dd6f7ec5587f151e94eb331d6ffa129741009c021729a",
+    "src/marin_mochi.rs": "62ea70630f88d5e1757a636ce9b7b7dd7f784b61ea2e48dd9ea0d525078a06bb",
+    "src/tagging_passes.rs": "5bc1f97276e16e06a3f9cb0d797737dfa88c753ec2070cf851209825bfe5fb6b",
+    "src/ssr_qualification.rs": "db5024c26d5e350603ca006ededd5d732f419e36da2a0bd6848d9efb0799f045",
+    "src/fixture.rs": "d6bee6cb2d7cf9c44f0dda06c6fa192b8ce681933eb16ab02ab6933cefbbf96b",
+    "src/fixture_batch2.rs": "90a76aeb5985310fc14c7e56d786329059a9f8ca3456499a249534c5e16cace4",
+    "src/fixture_batch3.rs": "c2f381d5e12c908275379ef694e9e84967c7a1e11865dd9a135c39e83cba9c6b",
+    "src/main.rs": "75858f0cd55a48a153100b4f57e6220c36ccb63e514e7917c237b13cadb04426",
+    "tests/cli.rs": "37621be498f26a16af601731627cefa8a04b459935b6c9bf3f54b2c1998b0170",
+    "tests/curation.rs": "ab4ec707b66a4b3b7bd4e3a27bcd9fe3578dfacfe6e0efe48dc1f7ea59b48c53",
+    "tests/rsi_splits.rs": "8df894f38aaf32b6ce7d2b921ee834ff0a4169ded98f4a18f553f0b78d9d7af6",
+    "tests/target_cohorts.rs": "2e5f185adc674ebd18ed11da64c15da7bbb8233282a28e8d4dae4d2c652b1f60",
+    "tests/replay_policies.rs": "e28aaa39798865a55aff8bd9245c0ed1984869f453653061bd7ce3dbeaa5b215",
+    "tests/rsi_import.rs": "0b3f56d6e9e90177afa15e2dc0cf39cffccb87cb25133699bf20f252091d1e5b",
+    "tests/learner_cohorts.rs": "ee35024aa3ac9ab242e7fa4eb440da7b233c1c3ce82a2c5e4ba1b71688d7bb2d",
+    "tests/cost_accounting.rs": "ee44d8ec06113745a7c9dd432b76431dd48e516658753b54c883ffcd13becdb7",
+    "tests/equivalence.rs": "309326878d3d3a9e621d2de9df00c3e63ca00d8ed6fc8ad01cb50daad15bfe05",
+    "tests/hris_ontology.rs": "9f18ff996d08862014f3e8e7f951033952722cd6e77e5f36446490c99dcdbb10",
+    "tests/repo_survey.rs": "789d85003db8142669020789b3683d073f5da520e04c75735876738657a2825e",
+    "tests/drifting_distillation.rs": "41e61d9170db13155b71d145539ed729bcc0441823cbbd037775ab28c563e8ba",
+    "tests/selfplay_pretraining.rs": "e3efca8f7c7e74d400148c99a1af66ff5d39b27d45d5edc20bbcacbf38d4a449",
+    "tests/star_rtj.rs": "b305cb024d88e188f31eb31e48fe9c02d67e46eef33c6eef8d817a2247208c59",
+    "tests/jev_decisions.rs": "71850b9563b63e378fcc51b2aae51e68d9539ee8d3182723920f091a2286b196",
+    "tests/marin_mochi.rs": "f06a29792cbfa80ff8ec700f3222d70b47fba709bb4e1c07da184421578d96c8",
+    "tests/tagging_passes.rs": "d48b49ea955d103353209c9ed5e36db8d2ec814ffbb3930cb4709384028a0c7d",
+    "tests/ssr_qualification.rs": "21f5c7a6b2640bd1d501617828aecdd792f594595d9995f0938525a292d218bb"
+  },
+  "tool_versions": {
+    "rustc": "rustc 1.85.1 (4eb161250 2025-03-15)",
+    "cargo": "cargo 1.85.1 (d73d2caf9 2024-12-31)",
+    "nix": "nix (Nix) 2.36.0"
+  },
+  "tests_passed": 77,
+  "checks": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--all-targets",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--all-targets"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--doc"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "nix",
+        "flake",
+        "check",
+        "--no-update-lock-file",
+        "--option",
+        "builders",
+        ""
+      ],
+      "exit_code": 0
+    }
+  ],
+  "repeatability": {
+    "runs_per_command": 2,
+    "commands_verified_byte_identical": [
+      "benchmark",
+      "audit-rsi-splits",
+      "compare-target-cohorts",
+      "compare-replay-policies",
+      "import-rsi-cohort",
+      "compare-learner-cohorts",
+      "account-experience-costs",
+      "qualify-equivalence-keys",
+      "compare-hris-ontology",
+      "compare-repo-survey",
+      "evaluate-drifting-distillation",
+      "evaluate-selfplay-pretraining",
+      "compare-relational-incontext",
+      "import-jev-decisions",
+      "import-marin-mochi",
+      "compare-tagging-passes",
+      "qualify-ssr"
+    ],
+    "existing_retained_evidence_byte_identical": true,
+    "identical_artifacts": [
+      "inputs.json",
+      "results.json",
+      "summary.md",
+      "COMPLETE"
+    ]
+  },
+  "artifact_sha256": {
+    "import-jev-decisions/inputs.json": "14648d9322502a619265abfc49b3a01d12057103e84fcfde115606ce0447456a",
+    "import-jev-decisions/results.json": "9ad8e2e7637d97591d60e5f397118a3d53f39adb43d15e0f8c642a5b55518412",
+    "import-jev-decisions/summary.md": "ca119fb15f28f7c5ff2eda4f32eef378e2d42b87646571f77c5741d745245387",
+    "import-jev-decisions/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "import-marin-mochi/inputs.json": "57a73541efcb64b09f6dc087d999e8252945c5eed65ee445b5f47a3ed95f32e6",
+    "import-marin-mochi/results.json": "fe367e1378ecfa514f79b3a2be9851827c2a5e47a7aa9eab7adff80eeb88ad3e",
+    "import-marin-mochi/summary.md": "c5ff15fae45e235f1c05592a350a7934c3f640bb7b07705ca5f7ee0970f7f16a",
+    "import-marin-mochi/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "compare-tagging-passes/inputs.json": "e89b512bfe0e7797d6b831bdf259b1e67d5afbf860d2f37d884e8672dfb614a1",
+    "compare-tagging-passes/results.json": "0835521875c3ef9bab695da7b41e82e1f7d6e64d1c9d6113f5f3206f1517c643",
+    "compare-tagging-passes/summary.md": "538dee78989d5d5e5ca17a6fc3e65e3a7e0a398ee7373ddf83f58a5b5ebe0181",
+    "compare-tagging-passes/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "qualify-ssr/inputs.json": "3ce896f2fb01160f46b58f5b272f59917a01c00b10ea1b8ff91d35bce2fe7d51",
+    "qualify-ssr/results.json": "156e1712013cae2d1ea25cfcf62cc8f6ad273c5fdb64ff7bcce1f9e85a920643",
+    "qualify-ssr/summary.md": "b64ba07b508490a5b3468214528a798d2fbc5504c6d2dac574cd86f93f0cebb4",
+    "qualify-ssr/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

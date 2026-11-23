@@ -37,6 +37,10 @@ pub use crate::fixture_batch2::{
     drifting_distillation_v1, hris_ontology_comparison_v1, repo_history_survey_v1,
     selfplay_pretraining_v1, star_rtj_comparison_v1,
 };
+pub use crate::fixture_batch3::{
+    jev_decisions_import_v1, marin_mochi_import_v1, ssr_qualification_v1,
+    tagging_passes_comparison_v1,
+};
 
 pub fn curation() -> Scenario {
     let mut records: Vec<_> = (1..=6)

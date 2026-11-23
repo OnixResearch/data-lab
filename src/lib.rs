@@ -8,16 +8,21 @@ pub mod drifting_distillation;
 pub mod equivalence;
 pub mod fixture;
 pub mod fixture_batch2;
+pub mod fixture_batch3;
 pub mod hris_ontology;
+pub mod jev_decisions;
 pub mod json;
 pub mod learner_cohorts;
+pub mod marin_mochi;
 pub mod replay;
 pub mod repo_survey;
 pub mod rsi_import;
 pub mod rsi_splits;
 pub mod selfplay_pretraining;
 pub mod sha256;
+pub mod ssr_qualification;
 pub mod star_rtj;
+pub mod tagging_passes;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Split {

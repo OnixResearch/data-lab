@@ -29,11 +29,19 @@ use data_lab::hris_ontology::{
     compare_hris_ontology, hris_ontology_input_json, hris_ontology_results_json,
     hris_ontology_summary_markdown, parse_hris_ontology_json,
 };
+use data_lab::jev_decisions::{
+    import_jev_decisions, jev_decisions_input_json, jev_decisions_results_json,
+    jev_decisions_summary_markdown, parse_jev_decisions_json,
+};
 use data_lab::json::{fmt_opt_u64, quoted, MAX_JSON_BYTES};
 use data_lab::learner_cohorts::{
     compare_learner_cohorts, learner_cohort_comparison_input_json,
     learner_cohort_comparison_results_json, learner_cohort_comparison_summary_markdown,
     parse_learner_cohort_comparison_json,
+};
+use data_lab::marin_mochi::{
+    import_marin_mochi, marin_mochi_input_json, marin_mochi_results_json,
+    marin_mochi_summary_markdown, parse_marin_mochi_json,
 };
 use data_lab::replay::{
     compare_replay_policies, parse_replay_policy_spec_json, replay_policy_results_json,
@@ -56,13 +64,21 @@ use data_lab::selfplay_pretraining::{
     selfplay_pretraining_input_json, selfplay_pretraining_results_json,
     selfplay_pretraining_summary_markdown,
 };
+use data_lab::ssr_qualification::{
+    parse_ssr_qualification_json, qualify_ssr, ssr_qualification_input_json,
+    ssr_qualification_results_json, ssr_qualification_summary_markdown,
+};
 use data_lab::star_rtj::{
     compare_relational_incontext, parse_star_rtj_json, star_rtj_input_json, star_rtj_results_json,
     star_rtj_summary_markdown,
 };
+use data_lab::tagging_passes::{
+    compare_tagging_passes, parse_tagging_passes_json, tagging_passes_input_json,
+    tagging_passes_results_json, tagging_passes_summary_markdown,
+};
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -113,6 +129,22 @@ enum Command {
         out: PathBuf,
     },
     CompareRelationalInContext {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    ImportJevDecisions {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    ImportMarinMochi {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    CompareTaggingPasses {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    QualifySsr {
         input: Option<PathBuf>,
         out: PathBuf,
     },
@@ -265,8 +297,40 @@ fn parse(args: &[String]) -> Result<Command, String> {
             )?;
             Ok(Command::CompareRelationalInContext { input, out })
         }
+        [command, rest @ ..] if command == "import-jev-decisions" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "import-jev-decisions [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::ImportJevDecisions { input, out })
+        }
+        [command, rest @ ..] if command == "import-marin-mochi" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "import-marin-mochi [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::ImportMarinMochi { input, out })
+        }
+        [command, rest @ ..] if command == "compare-tagging-passes" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "compare-tagging-passes [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::CompareTaggingPasses { input, out })
+        }
+        [command, rest @ ..] if command == "qualify-ssr" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "qualify-ssr [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::QualifySsr { input, out })
+        }
         _ => Err(
-            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`) or `--help`"
+            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`) or `--help`"
                 .into(),
         ),
     }
@@ -321,6 +385,14 @@ fn main() -> ExitCode {
         Command::CompareRelationalInContext { input, out } => {
             run_compare_relational_incontext(input.as_deref(), &out)
         }
+        Command::ImportJevDecisions { input, out } => {
+            run_import_jev_decisions(input.as_deref(), &out)
+        }
+        Command::ImportMarinMochi { input, out } => run_import_marin_mochi(input.as_deref(), &out),
+        Command::CompareTaggingPasses { input, out } => {
+            run_compare_tagging_passes(input.as_deref(), &out)
+        }
+        Command::QualifySsr { input, out } => run_qualify_ssr(input.as_deref(), &out),
     };
     match outcome {
         Ok(summary) => {
@@ -556,6 +628,58 @@ fn run_compare_relational_incontext(
     Ok(summary)
 }
 
+fn run_import_jev_decisions(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_jev_decisions_json(&read_bounded_utf8(path)?)?,
+        None => fixture::jev_decisions_import_v1(),
+    };
+    let result = import_jev_decisions(&spec)?;
+    let inputs = jev_decisions_input_json(&spec);
+    let results = jev_decisions_results_json(&result);
+    let summary = jev_decisions_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_import_marin_mochi(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_marin_mochi_json(&read_bounded_utf8(path)?)?,
+        None => fixture::marin_mochi_import_v1(),
+    };
+    let result = import_marin_mochi(&spec)?;
+    let inputs = marin_mochi_input_json(&spec);
+    let results = marin_mochi_results_json(&result);
+    let summary = marin_mochi_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_compare_tagging_passes(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_tagging_passes_json(&read_bounded_utf8(path)?)?,
+        None => fixture::tagging_passes_comparison_v1(),
+    };
+    let result = compare_tagging_passes(&spec)?;
+    let inputs = tagging_passes_input_json(&spec);
+    let results = tagging_passes_results_json(&result);
+    let summary = tagging_passes_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_qualify_ssr(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_ssr_qualification_json(&read_bounded_utf8(path)?)?,
+        None => fixture::ssr_qualification_v1(),
+    };
+    let result = qualify_ssr(&spec)?;
+    let inputs = ssr_qualification_input_json(&spec);
+    let results = ssr_qualification_results_json(&result);
+    let summary = ssr_qualification_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
 fn optional_number(value: Option<u64>) -> String {
     fmt_opt_u64(value)
 }
@@ -688,6 +812,10 @@ mod tests {
                 "a",
             ],
             vec!["compare-relational-incontext", "--input", "x"],
+            vec!["import-jev-decisions"],
+            vec!["import-marin-mochi", "--input", "-bad", "--out", "a"],
+            vec!["compare-tagging-passes", "--out", "a", "--out", "b"],
+            vec!["qualify-ssr", "--unknown", "x", "--out", "a"],
         ] {
             assert!(
                 parse(&args.into_iter().map(String::from).collect::<Vec<_>>()).is_err(),
@@ -855,6 +983,51 @@ mod tests {
             ])
             .unwrap(),
             Command::CompareRelationalInContext {
+                input: None,
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "import-jev-decisions".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::ImportJevDecisions {
+                input: None,
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "import-marin-mochi".into(),
+                "--input".into(),
+                "m.json".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::ImportMarinMochi {
+                input: Some(PathBuf::from("m.json")),
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "compare-tagging-passes".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::CompareTaggingPasses {
+                input: None,
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&["qualify-ssr".into(), "--out".into(), "out-dir".into()]).unwrap(),
+            Command::QualifySsr {
                 input: None,
                 out: PathBuf::from("out-dir")
             }
