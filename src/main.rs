@@ -11,10 +11,28 @@ use data_lab::cohorts::{
     compare_target_cohorts, parse_target_cohort_spec_json, target_cohort_results_json,
     target_cohort_spec_json, target_cohort_summary_markdown,
 };
+use data_lab::cost_accounting::{
+    account_experience_costs, cost_accounting_input_json, cost_accounting_results_json,
+    cost_accounting_summary_markdown, parse_cost_accounting_json,
+};
+use data_lab::equivalence::{
+    equivalence_qualification_input_json, equivalence_qualification_results_json,
+    equivalence_qualification_summary_markdown, parse_equivalence_qualification_json,
+    qualify_equivalence_keys,
+};
 use data_lab::json::{fmt_opt_u64, quoted, MAX_JSON_BYTES};
+use data_lab::learner_cohorts::{
+    compare_learner_cohorts, learner_cohort_comparison_input_json,
+    learner_cohort_comparison_results_json, learner_cohort_comparison_summary_markdown,
+    parse_learner_cohort_comparison_json,
+};
 use data_lab::replay::{
     compare_replay_policies, parse_replay_policy_spec_json, replay_policy_results_json,
     replay_policy_spec_json, replay_policy_summary_markdown,
+};
+use data_lab::rsi_import::{
+    import_rsi_cohort, parse_rsi_cohort_import_json, rsi_cohort_import_input_json,
+    rsi_cohort_import_results_json, rsi_cohort_import_summary_markdown,
 };
 use data_lab::rsi_splits::{
     audit_rsi_splits, parse_rsi_split_manifest_json, rsi_split_audit_results_json,
@@ -22,7 +40,7 @@ use data_lab::rsi_splits::{
 };
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: bounded corpus-curation and RSI Lab cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner or GPU execution runs in Data Lab.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and RSI Lab cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner or GPU execution runs in Data Lab.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -37,6 +55,22 @@ enum Command {
         out: PathBuf,
     },
     CompareReplayPolicies {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    ImportRsiCohort {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    CompareLearnerCohorts {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    AccountExperienceCosts {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    QualifyEquivalenceKeys {
         input: Option<PathBuf>,
         out: PathBuf,
     },
@@ -117,8 +151,40 @@ fn parse(args: &[String]) -> Result<Command, String> {
             )?;
             Ok(Command::CompareReplayPolicies { input, out })
         }
+        [command, rest @ ..] if command == "import-rsi-cohort" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "import-rsi-cohort [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::ImportRsiCohort { input, out })
+        }
+        [command, rest @ ..] if command == "compare-learner-cohorts" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::CompareLearnerCohorts { input, out })
+        }
+        [command, rest @ ..] if command == "account-experience-costs" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "account-experience-costs [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::AccountExperienceCosts { input, out })
+        }
+        [command, rest @ ..] if command == "qualify-equivalence-keys" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::QualifyEquivalenceKeys { input, out })
+        }
         _ => Err(
-            "expected `benchmark --out NEW_DIRECTORY`, `audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY`, `compare-target-cohorts [--input FILE] --out NEW_DIRECTORY`, `compare-replay-policies [--input FILE] --out NEW_DIRECTORY`, or `--help`"
+            "expected `benchmark --out NEW_DIRECTORY`, `audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY`, `compare-target-cohorts [--input FILE] --out NEW_DIRECTORY`, `compare-replay-policies [--input FILE] --out NEW_DIRECTORY`, `import-rsi-cohort [--input FILE] --out NEW_DIRECTORY`, `compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY`, `account-experience-costs [--input FILE] --out NEW_DIRECTORY`, `qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY`, or `--help`"
                 .into(),
         ),
     }
@@ -147,6 +213,16 @@ fn main() -> ExitCode {
         }
         Command::CompareReplayPolicies { input, out } => {
             run_compare_replay_policies(input.as_deref(), &out)
+        }
+        Command::ImportRsiCohort { input, out } => run_import_rsi_cohort(input.as_deref(), &out),
+        Command::CompareLearnerCohorts { input, out } => {
+            run_compare_learner_cohorts(input.as_deref(), &out)
+        }
+        Command::AccountExperienceCosts { input, out } => {
+            run_account_experience_costs(input.as_deref(), &out)
+        }
+        Command::QualifyEquivalenceKeys { input, out } => {
+            run_qualify_equivalence_keys(input.as_deref(), &out)
         }
     };
     match outcome {
@@ -253,6 +329,58 @@ fn run_compare_replay_policies(input_path: Option<&Path>, out: &Path) -> Result<
     let inputs = replay_policy_spec_json(&spec);
     let results = replay_policy_results_json(&result);
     let summary = replay_policy_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_import_rsi_cohort(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_rsi_cohort_import_json(&read_bounded_utf8(path)?)?,
+        None => fixture::rsi_cohort_import_v1(),
+    };
+    let result = import_rsi_cohort(&spec)?;
+    let inputs = rsi_cohort_import_input_json(&spec);
+    let results = rsi_cohort_import_results_json(&result);
+    let summary = rsi_cohort_import_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_compare_learner_cohorts(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_learner_cohort_comparison_json(&read_bounded_utf8(path)?)?,
+        None => fixture::learner_cohort_comparison_v1(),
+    };
+    let result = compare_learner_cohorts(&spec)?;
+    let inputs = learner_cohort_comparison_input_json(&spec);
+    let results = learner_cohort_comparison_results_json(&result);
+    let summary = learner_cohort_comparison_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_account_experience_costs(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_cost_accounting_json(&read_bounded_utf8(path)?)?,
+        None => fixture::experience_cost_accounting_v1(),
+    };
+    let result = account_experience_costs(&spec)?;
+    let inputs = cost_accounting_input_json(&spec);
+    let results = cost_accounting_results_json(&result);
+    let summary = cost_accounting_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_qualify_equivalence_keys(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_equivalence_qualification_json(&read_bounded_utf8(path)?)?,
+        None => fixture::equivalence_qualification_v1(),
+    };
+    let result = qualify_equivalence_keys(&spec)?;
+    let inputs = equivalence_qualification_input_json(&spec);
+    let results = equivalence_qualification_results_json(&result);
+    let summary = equivalence_qualification_summary_markdown(&result);
     publish_artifacts(out, &inputs, &results, &summary)?;
     Ok(summary)
 }
@@ -374,6 +502,10 @@ mod tests {
                 "--out",
                 "c",
             ],
+            vec!["import-rsi-cohort"],
+            vec!["compare-learner-cohorts", "--input", "-bad", "--out", "a"],
+            vec!["account-experience-costs", "--out", "a", "--out", "b"],
+            vec!["qualify-equivalence-keys", "--unknown", "x", "--out", "a"],
         ] {
             assert!(
                 parse(&args.into_iter().map(String::from).collect::<Vec<_>>()).is_err(),
@@ -430,6 +562,56 @@ mod tests {
             .unwrap(),
             Command::CompareReplayPolicies {
                 input: Some(PathBuf::from("replay.json")),
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "import-rsi-cohort".into(),
+                "--input".into(),
+                "imp.json".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::ImportRsiCohort {
+                input: Some(PathBuf::from("imp.json")),
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "compare-learner-cohorts".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::CompareLearnerCohorts {
+                input: None,
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "account-experience-costs".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::AccountExperienceCosts {
+                input: None,
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "qualify-equivalence-keys".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::QualifyEquivalenceKeys {
+                input: None,
                 out: PathBuf::from("out-dir")
             }
         );

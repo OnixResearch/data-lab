@@ -3,10 +3,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod cohorts;
+pub mod cost_accounting;
+pub mod equivalence;
 pub mod fixture;
 pub mod json;
+pub mod learner_cohorts;
 pub mod replay;
+pub mod rsi_import;
 pub mod rsi_splits;
+pub mod sha256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Split {

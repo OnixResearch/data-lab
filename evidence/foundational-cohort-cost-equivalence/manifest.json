@@ -1,0 +1,144 @@
+{
+  "schema": "data-lab.foundational-evidence.v1",
+  "change_id": "foundational-cohort-cost-equivalence",
+  "issues": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "pinned_owners": {
+    "rsi_lab_repo": "OnixResearch/rsi-lab",
+    "rsi_lab_revision": "a667d4e89f82a0af880b218bee5380abbc8aaf9e",
+    "second_cohort_owner_repo": "OnixResearch/environment-lab"
+  },
+  "scope": "Bounded RSI experience cohort importer (#1), multi-cohort learner/domain curation comparison (#2), 6-dimension full-funnel experience cost accounting (#3), and content/lineage equivalence key qualification (#4). Pure deterministic dependency-free Rust core (unsafe_code = forbid); no live learner, GPU execution, or paid external provider ran in Data Lab.",
+  "source_revision": null,
+  "source_revision_status": "Generated before commit; exact source, tests, build inputs and output artifacts are bound by SHA-256.",
+  "source_sha256": {
+    "Cargo.toml": "a0f02d354e5a3eb4907e0ae73e536fb129b7076bc60c46f81901a2c586cbde65",
+    "Cargo.lock": "c5fcaae94861d220490ffa2fbac2395977fa4e9de154e21d0e644211c290813f",
+    "rust-toolchain.toml": "b323b19900e4b811af0a8facce5ec11249ed135ae5a46ff5c0be90067521e11f",
+    "flake.nix": "d429bd37a0543de32ae90fd32fb646d02beb15729c2a8512375eb698d3f933d4",
+    "flake.lock": "c545c139b85b410770113109201ea6cba0481d0b931feaeaca485d9cd6515907",
+    "src/lib.rs": "1e40b4a91210665d3bed45d4df37af6cf36a24c641ff6a9042c2a5c94821dede",
+    "src/json.rs": "4a967f3b86908def0b3197c8a99fd98fe98f146aa94e7a05b5df57b62cf0cd39",
+    "src/sha256.rs": "8ad42af43a0fc34a171bf33f7e740782784b7efef763bd4763be9fe9413fc8f2",
+    "src/rsi_splits.rs": "92f38f26aa52ef862521c9f6633361397c25367cb301a1e40979d8982a0ffe30",
+    "src/cohorts.rs": "58c8992816af775ab6365bb0feae6bd0b9f1bf53137ce1bf74a6b320c8db077d",
+    "src/replay.rs": "89f08a096060bc5b33c28627258b97ad4dc6197bd905329050a57cc0150a63b1",
+    "src/rsi_import.rs": "5136e943bf9ae0004243e26d4d965b8611bd67398c51e09273be24ae76ab4fed",
+    "src/learner_cohorts.rs": "3e251d4019377969fa30ba6147a2f4e8009ae822ec098905b947047623b9dfc6",
+    "src/cost_accounting.rs": "0b7c9fdac9c8a2013439f992420d12b77d1915bb5cc9ba67566cc5b687ae5563",
+    "src/equivalence.rs": "31caa06735462f74467ec4b398717394747e46c2137fad99d5cd644fd0a55a5e",
+    "src/fixture.rs": "fb396b4608d71d7af3b0eeeb78ce3e07441bd02144f66db8ddc48aa28e914fc7",
+    "src/main.rs": "4fe4992db081ed8eeb001c66c8c46c4071c901ef52a90425ac01d2336691b5b9",
+    "tests/cli.rs": "ffe692a21284d20c75078a08e213e3ddcf429ffedad18c654f460b9338161a8f",
+    "tests/curation.rs": "ab4ec707b66a4b3b7bd4e3a27bcd9fe3578dfacfe6e0efe48dc1f7ea59b48c53",
+    "tests/rsi_splits.rs": "8df894f38aaf32b6ce7d2b921ee834ff0a4169ded98f4a18f553f0b78d9d7af6",
+    "tests/target_cohorts.rs": "2e5f185adc674ebd18ed11da64c15da7bbb8233282a28e8d4dae4d2c652b1f60",
+    "tests/replay_policies.rs": "e28aaa39798865a55aff8bd9245c0ed1984869f453653061bd7ce3dbeaa5b215",
+    "tests/rsi_import.rs": "0b3f56d6e9e90177afa15e2dc0cf39cffccb87cb25133699bf20f252091d1e5b",
+    "tests/learner_cohorts.rs": "ee35024aa3ac9ab242e7fa4eb440da7b233c1c3ce82a2c5e4ba1b71688d7bb2d",
+    "tests/cost_accounting.rs": "ee44d8ec06113745a7c9dd432b76431dd48e516658753b54c883ffcd13becdb7",
+    "tests/equivalence.rs": "309326878d3d3a9e621d2de9df00c3e63ca00d8ed6fc8ad01cb50daad15bfe05"
+  },
+  "tool_versions": {
+    "rustc": "rustc 1.85.1 (4eb161250 2025-03-15)",
+    "cargo": "cargo 1.85.1 (d73d2caf9 2024-12-31)",
+    "nix": "nix (Nix) 2.36.0"
+  },
+  "tests_passed": 49,
+  "checks": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--all-targets",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--all-targets"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--doc"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "nix",
+        "flake",
+        "check",
+        "--no-update-lock-file",
+        "--option",
+        "builders",
+        ""
+      ],
+      "exit_code": 0
+    }
+  ],
+  "repeatability": {
+    "runs_per_command": 2,
+    "commands_verified_byte_identical": [
+      "benchmark",
+      "audit-rsi-splits",
+      "compare-target-cohorts",
+      "compare-replay-policies",
+      "import-rsi-cohort",
+      "compare-learner-cohorts",
+      "account-experience-costs",
+      "qualify-equivalence-keys"
+    ],
+    "existing_retained_evidence_byte_identical": true,
+    "identical_artifacts": [
+      "inputs.json",
+      "results.json",
+      "summary.md",
+      "COMPLETE"
+    ]
+  },
+  "artifact_sha256": {
+    "import-rsi-cohort/inputs.json": "52ba700d500c9280913d07d252e673e2d3ffdfd2377407ac6274eeb7b8536a78",
+    "import-rsi-cohort/results.json": "bab26717fdd6dd67fc3353222f50a779876d9ea186f64ff45c520c3c4ee13a9d",
+    "import-rsi-cohort/summary.md": "e2f705801a9ba1b27de96949fe2e6e219ea68b213907e117333f27f807b564ab",
+    "import-rsi-cohort/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "compare-learner-cohorts/inputs.json": "dc076100e597942b01db66b39632d404e468550bcf88a9ff2bf366b728b8f7f2",
+    "compare-learner-cohorts/results.json": "5f2fec3491bc0c59d69a360fa1ad33dc0669f0d2fac2de3216fdb5c85d64b8b8",
+    "compare-learner-cohorts/summary.md": "5d4ffea77f62fffb19d4702b32562b0463410781b8d22007d48a1dfefdb794e4",
+    "compare-learner-cohorts/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "account-experience-costs/inputs.json": "ee2f33c082d67fb148fd397c2bf09c6ed8b4affdcdd6e735349f1a3e9ac726dd",
+    "account-experience-costs/results.json": "c8cec5fa4319a5c13d8445cd34cc807ac30601477cb4528a96e85ee43af0eb2d",
+    "account-experience-costs/summary.md": "85c2a5dcb667a44212ebf772e7519a4fade4487aabe6ead7f8b20641ece1369f",
+    "account-experience-costs/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "qualify-equivalence-keys/inputs.json": "d0f304fdeaab6bcc356ffc09a69691b601797fe86632a2ada6000d7e83a2e0ca",
+    "qualify-equivalence-keys/results.json": "f1f4e59a06ca161c55c8ace1e2fc2632ab2725baaba9d274f4b44f37e319b600",
+    "qualify-equivalence-keys/summary.md": "034bb7008c6980be2a2143441fc5a5837c571b519341369f6fff43b2085d4cb0",
+    "qualify-equivalence-keys/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
