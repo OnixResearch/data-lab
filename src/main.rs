@@ -51,6 +51,10 @@ use data_lab::repo_survey::{
     compare_repo_survey, parse_repo_survey_json, repo_survey_input_json, repo_survey_results_json,
     repo_survey_summary_markdown,
 };
+use data_lab::rollout_calibrated_chaining::{
+    evaluate_rollout_chaining, parse_rollout_chaining_json, rollout_chaining_input_json,
+    rollout_chaining_results_json, rollout_chaining_summary_markdown,
+};
 use data_lab::rsi_import::{
     import_rsi_cohort, parse_rsi_cohort_import_json, rsi_cohort_import_input_json,
     rsi_cohort_import_results_json, rsi_cohort_import_summary_markdown,
@@ -78,7 +82,7 @@ use data_lab::tagging_passes::{
 };
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -145,6 +149,10 @@ enum Command {
         out: PathBuf,
     },
     QualifySsr {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    CompareRolloutChaining {
         input: Option<PathBuf>,
         out: PathBuf,
     },
@@ -329,8 +337,16 @@ fn parse(args: &[String]) -> Result<Command, String> {
             )?;
             Ok(Command::QualifySsr { input, out })
         }
+        [command, rest @ ..] if command == "compare-rollout-chaining" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::CompareRolloutChaining { input, out })
+        }
         _ => Err(
-            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`) or `--help`"
+            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`) or `--help`"
                 .into(),
         ),
     }
@@ -393,6 +409,9 @@ fn main() -> ExitCode {
             run_compare_tagging_passes(input.as_deref(), &out)
         }
         Command::QualifySsr { input, out } => run_qualify_ssr(input.as_deref(), &out),
+        Command::CompareRolloutChaining { input, out } => {
+            run_compare_rollout_chaining(input.as_deref(), &out)
+        }
     };
     match outcome {
         Ok(summary) => {
@@ -680,6 +699,19 @@ fn run_qualify_ssr(input_path: Option<&Path>, out: &Path) -> Result<String, Stri
     Ok(summary)
 }
 
+fn run_compare_rollout_chaining(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_rollout_chaining_json(&read_bounded_utf8(path)?)?,
+        None => fixture::rollout_calibrated_chaining_v1(),
+    };
+    let result = evaluate_rollout_chaining(&spec)?;
+    let inputs = rollout_chaining_input_json(&spec);
+    let results = rollout_chaining_results_json(&result);
+    let summary = rollout_chaining_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
 fn optional_number(value: Option<u64>) -> String {
     fmt_opt_u64(value)
 }
@@ -816,6 +848,7 @@ mod tests {
             vec!["import-marin-mochi", "--input", "-bad", "--out", "a"],
             vec!["compare-tagging-passes", "--out", "a", "--out", "b"],
             vec!["qualify-ssr", "--unknown", "x", "--out", "a"],
+            vec!["compare-rollout-chaining", "--input", "-bad", "--out", "a"],
         ] {
             assert!(
                 parse(&args.into_iter().map(String::from).collect::<Vec<_>>()).is_err(),
@@ -1029,6 +1062,20 @@ mod tests {
             parse(&["qualify-ssr".into(), "--out".into(), "out-dir".into()]).unwrap(),
             Command::QualifySsr {
                 input: None,
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "compare-rollout-chaining".into(),
+                "--input".into(),
+                "rc.json".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::CompareRolloutChaining {
+                input: Some(PathBuf::from("rc.json")),
                 out: PathBuf::from("out-dir")
             }
         );

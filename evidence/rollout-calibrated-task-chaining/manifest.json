@@ -1,0 +1,130 @@
+{
+  "schema": "data-lab.rollout-calibrated-task-chaining-evidence.v1",
+  "change_id": "rollout-calibrated-task-chaining",
+  "issues": [
+    15
+  ],
+  "pinned_references": {
+    "ibragim_post_url": "https://x.com/ibragim_bad/status/2123170114749026737",
+    "ibragim_photo_url": "https://x.com/ibragim_bad/status/2123170114749026737/photo/1",
+    "radixark_post_url": "https://twitter.com/radixark/status/2123115052127633536",
+    "triage_note": "Proposal only (2026-11-23 X bookmarks triage); no author speedup/benchmark claims are lab targets"
+  },
+  "scope": "Bounded deterministic default-off contract harness for rollout-calibrated task filtering and mechanical task chaining compared against static task pools under strictly matched rollout, labeling, and #3 six-dimension budgets (#15). Pure deterministic dependency-free Rust core (unsafe_code = forbid); zero live RL training, LLM calls, or network fetches executed in Data Lab.",
+  "source_revision": null,
+  "source_revision_status": "Generated before commit; exact source, tests, build inputs and output artifacts are bound by SHA-256.",
+  "source_sha256": {
+    "Cargo.toml": "a0f02d354e5a3eb4907e0ae73e536fb129b7076bc60c46f81901a2c586cbde65",
+    "Cargo.lock": "c5fcaae94861d220490ffa2fbac2395977fa4e9de154e21d0e644211c290813f",
+    "rust-toolchain.toml": "b323b19900e4b811af0a8facce5ec11249ed135ae5a46ff5c0be90067521e11f",
+    "flake.nix": "d429bd37a0543de32ae90fd32fb646d02beb15729c2a8512375eb698d3f933d4",
+    "flake.lock": "c545c139b85b410770113109201ea6cba0481d0b931feaeaca485d9cd6515907",
+    "src/lib.rs": "d24dbb19cba2fb29ceec64dea66b30753d38a58f006c39c16968e5180ea014f6",
+    "src/json.rs": "4a967f3b86908def0b3197c8a99fd98fe98f146aa94e7a05b5df57b62cf0cd39",
+    "src/sha256.rs": "8ad42af43a0fc34a171bf33f7e740782784b7efef763bd4763be9fe9413fc8f2",
+    "src/rollout_calibrated_chaining.rs": "ac3adbf6f3a8ccf060e635f083b869bc4c4c9b3dac317dee89839487cc2400d6",
+    "src/fixture.rs": "48b40d611e37ee1698a9af59288c0ea120589a595655dcbf14724b1d41ea4639",
+    "src/fixture_batch4.rs": "4b111def92f0a7cac6139eaffb8646df616f7a4305e49e59b94c798f1204aa20",
+    "src/main.rs": "85d268954e17b4cdcdbc4d663d15eabdf3c41e4f53efa2c150e081685b8158f7",
+    "tests/cli.rs": "1fbaa3422234dbbb72b980ed3238ba0c0e9a6fbf0b39efd71dd0ae7fe8ae1cdf",
+    "tests/rollout_calibrated_chaining.rs": "f2ba95e4fd7a35c42285cdb820f5b2c94aabd4bda12dd98be11dc7098333d9ae"
+  },
+  "tool_versions": {
+    "rustc": "rustc 1.85.1 (4eb161250 2025-03-15)",
+    "cargo": "cargo 1.85.1 (d73d2caf9 2024-12-31)",
+    "nix": "nix (Nix) 2.35.1"
+  },
+  "tests_passed": 80,
+  "checks": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--offline",
+        "--locked",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--all-targets"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--doc"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "nix",
+        "flake",
+        "check",
+        "path:.",
+        "--no-update-lock-file",
+        "--option",
+        "builders",
+        ""
+      ],
+      "exit_code": 0
+    }
+  ],
+  "repeatability": {
+    "runs_per_command": 2,
+    "commands_verified_byte_identical": [
+      "benchmark",
+      "audit-rsi-splits",
+      "compare-target-cohorts",
+      "compare-replay-policies",
+      "import-rsi-cohort",
+      "compare-learner-cohorts",
+      "account-experience-costs",
+      "qualify-equivalence-keys",
+      "compare-hris-ontology",
+      "compare-repo-survey",
+      "evaluate-drifting-distillation",
+      "evaluate-selfplay-pretraining",
+      "compare-relational-incontext",
+      "import-jev-decisions",
+      "import-marin-mochi",
+      "compare-tagging-passes",
+      "qualify-ssr",
+      "compare-rollout-chaining"
+    ],
+    "existing_retained_evidence_byte_identical": true,
+    "identical_artifacts": [
+      "inputs.json",
+      "results.json",
+      "summary.md",
+      "COMPLETE"
+    ]
+  },
+  "artifact_sha256": {
+    "compare-rollout-chaining/inputs.json": "83616f9c4664f00c4a6eea9cc4038c4057405dff4f61f8ff5d162aec3ef6c438",
+    "compare-rollout-chaining/results.json": "259de5b6b873e743ce249c24eb7e4cce10a37b255cbe1dd2d22fcedcb2cb80b2",
+    "compare-rollout-chaining/summary.md": "edc1da05d803c7c0ceb980d75720396c9af42a24b6e938ac76b252dc05aafd3b",
+    "compare-rollout-chaining/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

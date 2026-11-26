@@ -41,6 +41,7 @@ pub use crate::fixture_batch3::{
     jev_decisions_import_v1, marin_mochi_import_v1, ssr_qualification_v1,
     tagging_passes_comparison_v1,
 };
+pub use crate::fixture_batch4::rollout_calibrated_chaining_v1;
 
 pub fn curation() -> Scenario {
     let mut records: Vec<_> = (1..=6)

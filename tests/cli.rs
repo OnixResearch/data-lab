@@ -123,6 +123,7 @@ fn rsi_split_audit_and_target_cohort_cli_repeat_and_accept_external_json() {
         ("import-marin-mochi", "--input"),
         ("compare-tagging-passes", "--input"),
         ("qualify-ssr", "--input"),
+        ("compare-rollout-chaining", "--input"),
     ] {
         let first = temp.0.join(format!("{subcmd}-1"));
         let second = temp.0.join(format!("{subcmd}-2"));

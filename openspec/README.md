@@ -13,3 +13,5 @@ Foundational RSI cohort import (`#1`), multi-cohort learner/domain curation comp
 Research cohort comparisons for effective-dated HRIS ontology (`#6`), source-grounded repository-history surveys (`#7`), drifting dataset distillation (`#8`), zero-data self-play pretraining (`#10`), and STAR RT-J default-off relational in-context evaluation (`#11`) are specified in [research cohorts batch 2](changes/research-cohorts-ontology-survey-distillation-selfplay-rtj/proposal.md).
 
 Bounded external importers for the public Jev 720k decision dataset (`#9`) and default-off Marin Mochi intermediate checkpoints (`#12`), first-pass vs two-stage folder-rulebook filing (`#13`), and pinned Semantic Similarity Rating qualification (`#14`) are specified in [external imports, tagging, and SSR qualification](changes/external-imports-tagging-and-ssr-qualification/proposal.md).
+
+Default-off rollout-calibrated task filtering and mechanical task chaining compared against static task pools under strictly matched rollout and labeling budgets (`#15`) is specified in [rollout-calibrated mechanical task chaining](changes/rollout-calibrated-task-chaining/proposal.md).
