@@ -1,12 +1,18 @@
-//! Deterministic built-in contract fixture for `#15`:
+//! Deterministic built-in contract fixtures for `#15` and `#16`/`#17`:
 //! - `rollout_calibrated_chaining_v1` (`compare-rollout-chaining`)
+//! - `ontoaxiom_comparison_v1` (`compare-ontoaxiom`)
 //!
 //! Explicitly tagged `default_off_contract_fixture` with
-//! `default_off_enforced = true`, `live_rl_execution_enabled = false`, and
-//! `author_claims_non_gating = true`. Zero live RL training, LLM inference,
-//! or network fetches run in Data Lab.
+//! `default_off_enforced = true` and `author_claims_non_gating = true`.
+//! Zero live RL training, LLM inference, or network fetches run in Data Lab.
 
 use crate::cost_accounting::{CostMeasurement, CostStatus};
+use crate::ontoaxiom::{
+    compute_eval_set_sha256, compute_ontoaxiom_sha256, AxiomPrediction, AxiomPredictionState,
+    AxiomType, OntoAxiomArmKind, OntoAxiomArmSpec, OntoAxiomBudgets, OntoAxiomCandidate,
+    OntoAxiomSixDimCosts, OntoAxiomSourcePins, OntoAxiomSpec, OntoCohortSplit,
+    PINNED_FUNCTORIAL_PAPER_URL, PINNED_ONTOAXIOM_PAPER_URL, PINNED_SCHEMA_MIGRATION_CORE_REPO,
+};
 use crate::rollout_calibrated_chaining::{
     compute_task_sha256, AtomicTaskSpec, ChainingArmKind, ChainingArmSpec, ChainingSixDimCosts,
     CohortRole, HeldOutCohortSpec, PairedRunOutcome, RolloutCalibrationConfig,
@@ -541,6 +547,578 @@ pub fn rollout_calibrated_chaining_v1() -> RolloutChainingSpec {
         },
         tasks,
         held_out_cohorts,
+        arms,
+    }
+}
+
+/// Built-in default-off contract fixture for `#16` & `#17` (`compare-ontoaxiom`).
+pub fn ontoaxiom_comparison_v1() -> OntoAxiomSpec {
+    #[allow(clippy::too_many_arguments)]
+    fn mk_axiom(
+        axiom_id: &str,
+        source_ontology: &str,
+        family: &str,
+        content_key: &str,
+        parent_axiom_id: Option<&str>,
+        entity_signature: &str,
+        axiom_type: AxiomType,
+        split: OntoCohortSplit,
+        statement: &str,
+        gold_holds: bool,
+        label_cost_units: Option<u64>,
+    ) -> OntoAxiomCandidate {
+        OntoAxiomCandidate {
+            axiom_id: axiom_id.into(),
+            source_ontology: source_ontology.into(),
+            family: family.into(),
+            content_key: content_key.into(),
+            parent_axiom_id: parent_axiom_id.map(str::to_string),
+            entity_signature: entity_signature.into(),
+            axiom_type,
+            split,
+            statement: statement.into(),
+            gold_holds,
+            declared_content_sha256: compute_ontoaxiom_sha256(
+                axiom_id,
+                source_ontology,
+                axiom_type,
+                split,
+                entity_signature,
+                statement,
+                gold_holds,
+            ),
+            label_cost_units,
+        }
+    }
+
+    fn unknown_cost(attribution: &str) -> CostMeasurement {
+        CostMeasurement {
+            amount: None,
+            status: CostStatus::Unknown,
+            unit: "authored_units".into(),
+            attribution: attribution.into(),
+        }
+    }
+
+    fn mk_six_dim(
+        acq: u64,
+        gen_units: u64,
+        label: u64,
+        filter: u64,
+        train: u64,
+        eval: u64,
+    ) -> OntoAxiomSixDimCosts {
+        OntoAxiomSixDimCosts {
+            acquisition: known_cost(acq, "authored_units", "pinned_cohort_import"),
+            generation: known_cost(gen_units, "authored_units", "axiom_generation"),
+            labeling: known_cost(label, "authored_units", "axiom_annotation_and_review"),
+            filtering: known_cost(filter, "authored_units", "quarantine_and_functorial_check"),
+            training: known_cost(train, "authored_units", "prompt_or_scaffold_tuning"),
+            evaluation: known_cost(eval, "authored_units", "heldout_axiom_verification"),
+        }
+    }
+
+    let records = vec![
+        // 4 clean train_admitted axioms + 1 quarantined + 1 unknown_cost + 1 duplicate = 7 train records.
+        mk_axiom(
+            "train-sub-1",
+            "pizza_ont",
+            "fam-train-pizza",
+            "ck-train-sub-1",
+            None,
+            "MargheritaPizza|subclass|Pizza",
+            AxiomType::Subclass,
+            OntoCohortSplit::Train,
+            "MargheritaPizza SubClassOf Pizza",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "train-disj-1",
+            "pizza_ont",
+            "fam-train-pizza-disj",
+            "ck-train-disj-1",
+            None,
+            "MeatTopping|disjoint|VegetableTopping",
+            AxiomType::Disjoint,
+            OntoCohortSplit::Train,
+            "MeatTopping DisjointWith VegetableTopping",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "train-subprop-1",
+            "conference_ont",
+            "fam-train-conf",
+            "ck-train-subprop-1",
+            None,
+            "hasReviewer|subproperty|hasContributor",
+            AxiomType::Subproperty,
+            OntoCohortSplit::Train,
+            "hasReviewer SubPropertyOf hasContributor",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "train-dom-1",
+            "conference_ont",
+            "fam-train-conf-dom",
+            "ck-train-dom-1",
+            None,
+            "submitsPaper|domain|Author",
+            AxiomType::Domain,
+            OntoCohortSplit::Train,
+            "submitsPaper Domain Author",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "train-leaked-range",
+            "hris_ont",
+            "fam-eval-rng-1",
+            "ck-train-leaked",
+            Some("eval-rng-t1"),
+            "hasEffectiveEndDate|range|DateValue",
+            AxiomType::Range,
+            OntoCohortSplit::Train,
+            "hasEffectiveEndDate Range DateValue",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "train-unknown-cost",
+            "pizza_ont",
+            "fam-train-unk",
+            "ck-train-unk",
+            None,
+            "SpicyTopping|subclass|PizzaTopping",
+            AxiomType::Subclass,
+            OntoCohortSplit::Train,
+            "SpicyTopping SubClassOf PizzaTopping",
+            true,
+            None,
+        ),
+        mk_axiom(
+            "train-dup-sub",
+            "pizza_ont",
+            "fam-train-dup",
+            "ck-train-sub-1",
+            None,
+            "MargheritaPizza|subclass|Pizza_dup",
+            AxiomType::Subclass,
+            OntoCohortSplit::Train,
+            "MargheritaPizza SubClassOf Pizza (repacked)",
+            true,
+            Some(5),
+        ),
+        // 20 held-out evaluation axioms: 4 per OntoAxiom axiom type (2 true, 2 false).
+        mk_axiom(
+            "eval-sub-t1",
+            "hris_ont",
+            "fam-eval-sub-1",
+            "ck-eval-sub-t1",
+            None,
+            "ContractorAssignment|subclass|Assignment",
+            AxiomType::Subclass,
+            OntoCohortSplit::Validation,
+            "ContractorAssignment SubClassOf Assignment",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-sub-t2",
+            "conference_ont",
+            "fam-eval-sub-2",
+            "ck-eval-sub-t2",
+            None,
+            "KeynoteTalk|subclass|InvitedTalk",
+            AxiomType::Subclass,
+            OntoCohortSplit::Test,
+            "KeynoteTalk SubClassOf InvitedTalk",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-sub-f1",
+            "hris_ont",
+            "fam-eval-sub-3",
+            "ck-eval-sub-f1",
+            None,
+            "Department|subclass|Employee",
+            AxiomType::Subclass,
+            OntoCohortSplit::Test,
+            "Department SubClassOf Employee",
+            false,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-sub-f2",
+            "pizza_ont",
+            "fam-eval-sub-4",
+            "ck-eval-sub-f2",
+            None,
+            "PizzaBase|subclass|PizzaTopping",
+            AxiomType::Subclass,
+            OntoCohortSplit::Lockbox,
+            "PizzaBase SubClassOf PizzaTopping",
+            false,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-disj-t1",
+            "hris_ont",
+            "fam-eval-disj-1",
+            "ck-eval-disj-t1",
+            None,
+            "RevokedCertification|disjoint|ActiveCertification",
+            AxiomType::Disjoint,
+            OntoCohortSplit::Validation,
+            "RevokedCertification DisjointWith ActiveCertification",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-disj-t2",
+            "conference_ont",
+            "fam-eval-disj-2",
+            "ck-eval-disj-t2",
+            None,
+            "RejectedPaper|disjoint|AcceptedPaper",
+            AxiomType::Disjoint,
+            OntoCohortSplit::Test,
+            "RejectedPaper DisjointWith AcceptedPaper",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-disj-f1",
+            "hris_ont",
+            "fam-eval-disj-3",
+            "ck-eval-disj-f1",
+            None,
+            "Manager|disjoint|Employee",
+            AxiomType::Disjoint,
+            OntoCohortSplit::Test,
+            "Manager DisjointWith Employee",
+            false,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-disj-f2",
+            "conference_ont",
+            "fam-eval-disj-4",
+            "ck-eval-disj-f2",
+            None,
+            "ProgramChair|disjoint|Author",
+            AxiomType::Disjoint,
+            OntoCohortSplit::Lockbox,
+            "ProgramChair DisjointWith Author",
+            false,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-sp-t1",
+            "hris_ont",
+            "fam-eval-sp-1",
+            "ck-eval-sp-t1",
+            None,
+            "managesDirectly|subproperty|supervises",
+            AxiomType::Subproperty,
+            OntoCohortSplit::Validation,
+            "managesDirectly SubPropertyOf supervises",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-sp-t2",
+            "conference_ont",
+            "fam-eval-sp-2",
+            "ck-eval-sp-t2",
+            None,
+            "chairsTrack|subproperty|participatesIn",
+            AxiomType::Subproperty,
+            OntoCohortSplit::Test,
+            "chairsTrack SubPropertyOf participatesIn",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-sp-f1",
+            "hris_ont",
+            "fam-eval-sp-3",
+            "ck-eval-sp-f1",
+            None,
+            "supervises|subproperty|managesDirectly",
+            AxiomType::Subproperty,
+            OntoCohortSplit::Test,
+            "supervises SubPropertyOf managesDirectly",
+            false,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-sp-f2",
+            "pizza_ont",
+            "fam-eval-sp-4",
+            "ck-eval-sp-f2",
+            None,
+            "hasIngredient|subproperty|hasBase",
+            AxiomType::Subproperty,
+            OntoCohortSplit::Lockbox,
+            "hasIngredient SubPropertyOf hasBase",
+            false,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-dom-t1",
+            "hris_ont",
+            "fam-eval-dom-1",
+            "ck-eval-dom-t1",
+            None,
+            "hasRehireDate|domain|RehiredEmployee",
+            AxiomType::Domain,
+            OntoCohortSplit::Validation,
+            "hasRehireDate Domain RehiredEmployee",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-dom-t2",
+            "conference_ont",
+            "fam-eval-dom-2",
+            "ck-eval-dom-t2",
+            None,
+            "assignedToSession|domain|AcceptedPaper",
+            AxiomType::Domain,
+            OntoCohortSplit::Test,
+            "assignedToSession Domain AcceptedPaper",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-dom-f1",
+            "hris_ont",
+            "fam-eval-dom-3",
+            "ck-eval-dom-f1",
+            None,
+            "hasEffectiveStartDate|domain|Department",
+            AxiomType::Domain,
+            OntoCohortSplit::Test,
+            "hasEffectiveStartDate Domain Department",
+            false,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-dom-f2",
+            "pizza_ont",
+            "fam-eval-dom-4",
+            "ck-eval-dom-f2",
+            None,
+            "hasTopping|domain|PizzaTopping",
+            AxiomType::Domain,
+            OntoCohortSplit::Lockbox,
+            "hasTopping Domain PizzaTopping",
+            false,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-rng-t1",
+            "hris_ont",
+            "fam-eval-rng-1",
+            "ck-eval-rng-t1",
+            None,
+            "hasEffectiveEndDate|range|DateValue",
+            AxiomType::Range,
+            OntoCohortSplit::Validation,
+            "hasEffectiveEndDate Range DateValue",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-rng-t2",
+            "conference_ont",
+            "fam-eval-rng-2",
+            "ck-eval-rng-t2",
+            None,
+            "hasDecision|range|ReviewDecision",
+            AxiomType::Range,
+            OntoCohortSplit::Test,
+            "hasDecision Range ReviewDecision",
+            true,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-rng-f1",
+            "hris_ont",
+            "fam-eval-rng-3",
+            "ck-eval-rng-f1",
+            None,
+            "worksInDepartment|range|Employee",
+            AxiomType::Range,
+            OntoCohortSplit::Test,
+            "worksInDepartment Range Employee",
+            false,
+            Some(5),
+        ),
+        mk_axiom(
+            "eval-rng-f2",
+            "pizza_ont",
+            "fam-eval-rng-4",
+            "ck-eval-rng-f2",
+            None,
+            "hasCaloricContent|range|PizzaBase",
+            AxiomType::Range,
+            OntoCohortSplit::Lockbox,
+            "hasCaloricContent Range PizzaBase",
+            false,
+            Some(5),
+        ),
+    ];
+
+    let eval_refs: Vec<&OntoAxiomCandidate> =
+        records.iter().filter(|r| r.split.is_held_out()).collect();
+    let eval_sha = compute_eval_set_sha256(&eval_refs);
+    let eval_ids: Vec<String> = eval_refs.iter().map(|r| r.axiom_id.clone()).collect();
+
+    fn mk_preds(eval_ids: &[String], predict_true: &[&str]) -> Vec<AxiomPrediction> {
+        eval_ids
+            .iter()
+            .map(|id| AxiomPrediction {
+                axiom_id: id.clone(),
+                state: if predict_true.contains(&id.as_str()) {
+                    AxiomPredictionState::PredictTrue
+                } else {
+                    AxiomPredictionState::PredictFalse
+                },
+            })
+            .collect()
+    }
+
+    // Schema/Curated baseline: TP=5, FP=1, FN=5, TN=9 -> P=8333, R=5000, F1=6250.
+    let schema_preds = mk_preds(
+        &eval_ids,
+        &[
+            "eval-sub-t1",
+            "eval-sub-t2",
+            "eval-dom-t1",
+            "eval-rng-t1",
+            "eval-rng-t2",
+            "eval-dom-f1", // 1 FP
+        ],
+    );
+
+    // Auto Ontology (#6): TP=7, FP=2, FN=3, TN=8 -> P=7777, R=7000, F1=7368.
+    let auto_onto_preds = mk_preds(
+        &eval_ids,
+        &[
+            "eval-sub-t1",
+            "eval-sub-t2",
+            "eval-sp-t1",
+            "eval-dom-t1",
+            "eval-dom-t2",
+            "eval-rng-t1",
+            "eval-rng-t2",
+            "eval-disj-f1", // FP
+            "eval-sp-f1",   // FP
+        ],
+    );
+
+    // Bounded Axiom Induction (#16): TP=9, FP=1, FN=1, TN=9 -> P=9000, R=9000, F1=9000.
+    let bounded_induction_preds = mk_preds(
+        &eval_ids,
+        &[
+            "eval-sub-t1",
+            "eval-sub-t2",
+            "eval-disj-t1",
+            "eval-disj-t2",
+            "eval-sp-t1",
+            "eval-sp-t2",
+            "eval-dom-t1",
+            "eval-dom-t2",
+            "eval-rng-t1",
+            "eval-rng-f1", // 1 FP; eval-rng-t2 is FN
+        ],
+    );
+
+    let unavail_preds: Vec<AxiomPrediction> = eval_ids
+        .iter()
+        .map(|id| AxiomPrediction {
+            axiom_id: id.clone(),
+            state: AxiomPredictionState::UnavailableRuntime,
+        })
+        .collect();
+
+    let arms = vec![
+        OntoAxiomArmSpec {
+            arm_id: "schema-curated-baseline".into(),
+            kind: OntoAxiomArmKind::SchemaCuratedBaseline,
+            runtime_available: true,
+            induction_opt_in: false,
+            evaluated_set_sha256: eval_sha.clone(),
+            extra_label_units: 20,
+            costs: mk_six_dim(8, 4, 20, 8, 0, 20),
+            predictions: schema_preds,
+        },
+        OntoAxiomArmSpec {
+            arm_id: "auto-ontology-matched".into(),
+            kind: OntoAxiomArmKind::AutoOntology,
+            runtime_available: true,
+            induction_opt_in: false,
+            evaluated_set_sha256: eval_sha.clone(),
+            extra_label_units: 12,
+            costs: mk_six_dim(8, 16, 32, 8, 8, 20),
+            predictions: auto_onto_preds,
+        },
+        OntoAxiomArmSpec {
+            arm_id: "bounded-axiom-induction".into(),
+            kind: OntoAxiomArmKind::BoundedAxiomInduction,
+            runtime_available: true,
+            induction_opt_in: true,
+            evaluated_set_sha256: eval_sha.clone(),
+            extra_label_units: 20,
+            costs: mk_six_dim(8, 24, 40, 12, 16, 20),
+            predictions: bounded_induction_preds,
+        },
+        OntoAxiomArmSpec {
+            arm_id: "unavailable-external-llm".into(),
+            kind: OntoAxiomArmKind::UnavailableExternalRuntime,
+            runtime_available: false,
+            induction_opt_in: false,
+            evaluated_set_sha256: eval_sha,
+            extra_label_units: 0,
+            costs: OntoAxiomSixDimCosts {
+                acquisition: known_cost(8, "authored_units", "pinned_cohort_import"),
+                generation: unknown_cost("external_llm_api_unavailable"),
+                labeling: known_cost(0, "authored_units", "zero_local_induction_labels"),
+                filtering: known_cost(12, "authored_units", "quarantine_and_functorial_check"),
+                training: unknown_cost("external_llm_api_unavailable"),
+                evaluation: unknown_cost("external_llm_api_unavailable"),
+            },
+            predictions: unavail_preds,
+        },
+    ];
+
+    OntoAxiomSpec {
+        experiment_id: "ontoaxiom-cohort-v1".into(),
+        execution_mode: "default_off_contract_fixture".into(),
+        default_off_enforced: true,
+        live_llm_execution_enabled: false,
+        external_network_fetch_enabled: false,
+        gold_withheld_from_inducer: true,
+        pins: OntoAxiomSourcePins {
+            ontoaxiom_paper_url: PINNED_ONTOAXIOM_PAPER_URL.into(),
+            functorial_migration_paper_url: PINNED_FUNCTORIAL_PAPER_URL.into(),
+            schema_migration_core_repo: PINNED_SCHEMA_MIGRATION_CORE_REPO.into(),
+            cohort_pin_tag: "ontoaxiom-arxiv-2512.05594-pinned-v1".into(),
+            author_claims_non_gating: true,
+            no_unverified_f1_targets: true,
+        },
+        budgets: OntoAxiomBudgets {
+            matched_label_budget_units: 50,
+            matched_six_dim_cost_budget_units: 150,
+            min_f1_gain_bps: 500,
+        },
+        held_out_families: vec!["fam-eval-rng-1".into()],
+        records,
         arms,
     }
 }

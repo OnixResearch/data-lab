@@ -15,6 +15,7 @@ pub mod jev_decisions;
 pub mod json;
 pub mod learner_cohorts;
 pub mod marin_mochi;
+pub mod ontoaxiom;
 pub mod replay;
 pub mod repo_survey;
 pub mod rollout_calibrated_chaining;

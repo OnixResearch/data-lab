@@ -15,3 +15,5 @@ Research cohort comparisons for effective-dated HRIS ontology (`#6`), source-gro
 Bounded external importers for the public Jev 720k decision dataset (`#9`) and default-off Marin Mochi intermediate checkpoints (`#12`), first-pass vs two-stage folder-rulebook filing (`#13`), and pinned Semantic Similarity Rating qualification (`#14`) are specified in [external imports, tagging, and SSR qualification](changes/external-imports-tagging-and-ssr-qualification/proposal.md).
 
 Default-off rollout-calibrated task filtering and mechanical task chaining compared against static task pools under strictly matched rollout and labeling budgets (`#15`) is specified in [rollout-calibrated mechanical task chaining](changes/rollout-calibrated-task-chaining/proposal.md).
+
+Default-off OntoAxiom (`arXiv:2512.05594`) multi-axiom ontology-induction benchmark cohort comparison (`#16`) and Spivak et al. (`arXiv:1602.03501`) functorial Kan-extension migration round-trip & lineage invariants (`#17`) are specified in [OntoAxiom cohort and functorial migration](changes/ontoaxiom-cohort-and-functorial-migration/proposal.md).

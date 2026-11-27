@@ -1,0 +1,136 @@
+{
+  "schema": "data-lab.ontoaxiom-cohort-and-functorial-migration-evidence.v1",
+  "change_id": "ontoaxiom-cohort-and-functorial-migration",
+  "issues": [
+    16,
+    17
+  ],
+  "pinned_references": {
+    "ontoaxiom_paper_url": "https://arxiv.org/abs/2512.05594",
+    "functorial_migration_paper_url": "https://arxiv.org/abs/1602.03501",
+    "schema_migration_core_repo": "https://github.com/OnixResearch/schema-migration-core",
+    "triage_note": "Pinned papers and schema-migration-core cross-link are strictly unverified_non_gating; zero live LLM APIs or network fetches execute in Data Lab."
+  },
+  "scope": "Bounded deterministic default-off OntoAxiom (arXiv:2512.05594) 5-axiom cohort comparison (#16) and Spivak et al. (arXiv:1602.03501) functorial Kan-extension migration round-trip & lineage equivalence verification (#17). Pure deterministic dependency-free Rust core (unsafe_code = forbid).",
+  "source_revision": null,
+  "source_revision_status": "Generated before commit; exact source, tests, build inputs and output artifacts are bound by SHA-256.",
+  "source_sha256": {
+    "Cargo.toml": "a0f02d354e5a3eb4907e0ae73e536fb129b7076bc60c46f81901a2c586cbde65",
+    "Cargo.lock": "c5fcaae94861d220490ffa2fbac2395977fa4e9de154e21d0e644211c290813f",
+    "rust-toolchain.toml": "b323b19900e4b811af0a8facce5ec11249ed135ae5a46ff5c0be90067521e11f",
+    "flake.nix": "d429bd37a0543de32ae90fd32fb646d02beb15729c2a8512375eb698d3f933d4",
+    "flake.lock": "c545c139b85b410770113109201ea6cba0481d0b931feaeaca485d9cd6515907",
+    "src/lib.rs": "f7cafab235285d21fa24480128b647487c07dc72c9efe460dcafe4f2e39b012c",
+    "src/json.rs": "4a967f3b86908def0b3197c8a99fd98fe98f146aa94e7a05b5df57b62cf0cd39",
+    "src/sha256.rs": "8ad42af43a0fc34a171bf33f7e740782784b7efef763bd4763be9fe9413fc8f2",
+    "src/equivalence.rs": "77a90ef8565c6c12828d7b97ae4f290af2d6b3307f0a748f333b43bf27d8dcbf",
+    "src/ontoaxiom.rs": "563f87078a1289a88845662f6525e9017a26bcde1ab3e57a1ac0507e8b7fe840",
+    "src/fixture.rs": "46c64726402b4fc62825d64ef54da02c43d653289b13bc63e9f56a74f3340a57",
+    "src/fixture_batch4.rs": "4e8345e76a98186ff7e385696d35711e5c235bd88b7bac06d08e8258727a4a25",
+    "src/main.rs": "47842b2ac9a1e097c71d74d428fad4fbb6f50d317b36f29eca08a6e56605e8ac",
+    "tests/cli.rs": "27dfd6245c8f1dd14ddd5852181423ed3de96d8ef3ab8ede331c9eb2f9367b4c",
+    "tests/ontoaxiom_functorial.rs": "eea45fa0af07df5d4d98bcb02ca7934304c269ef89d56dc2e69446f07ceab6c6"
+  },
+  "tool_versions": {
+    "rustc": "rustc 1.85.1 (4eb161250 2025-03-15)",
+    "cargo": "cargo 1.85.1 (d73d2caf9 2024-12-31)",
+    "nix": "nix (Nix) 2.35.3"
+  },
+  "tests_passed": 86,
+  "checks": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--offline",
+        "--locked",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--offline",
+        "--locked",
+        "--all-targets"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--offline",
+        "--locked",
+        "--doc"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "nix",
+        "flake",
+        "check",
+        "path:.",
+        "--no-update-lock-file",
+        "--offline",
+        "--option",
+        "builders",
+        ""
+      ],
+      "exit_code": 0
+    }
+  ],
+  "repeatability": {
+    "runs_per_command": 2,
+    "commands_verified_byte_identical": [
+      "benchmark",
+      "audit-rsi-splits",
+      "compare-target-cohorts",
+      "compare-replay-policies",
+      "import-rsi-cohort",
+      "compare-learner-cohorts",
+      "account-experience-costs",
+      "qualify-equivalence-keys",
+      "compare-hris-ontology",
+      "compare-repo-survey",
+      "evaluate-drifting-distillation",
+      "evaluate-selfplay-pretraining",
+      "compare-relational-incontext",
+      "import-jev-decisions",
+      "import-marin-mochi",
+      "compare-tagging-passes",
+      "qualify-ssr",
+      "compare-rollout-chaining",
+      "compare-ontoaxiom"
+    ],
+    "existing_retained_evidence_byte_identical": true,
+    "identical_artifacts": [
+      "inputs.json",
+      "results.json",
+      "summary.md",
+      "COMPLETE"
+    ]
+  },
+  "artifact_sha256": {
+    "compare-ontoaxiom/inputs.json": "542e792b4d4088cca6e8dbbde83b9a64f2ceedeaf84f7ed1b011304ed22e03b3",
+    "compare-ontoaxiom/results.json": "610d78f723c0a5ff48da00508ce2bd17e2aea644fd5b575da3923b6983c89542",
+    "compare-ontoaxiom/summary.md": "7006ae00f1c25cb788961b521f8324cb5f075508691b57abed6d1c3c75e271f3",
+    "compare-ontoaxiom/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

@@ -1418,3 +1418,1183 @@ pub fn equivalence_qualification_summary_markdown(
     );
     text
 }
+
+// ============================================================================
+// Functorial data migration invariants (Spivak et al., arXiv:1602.03501, #17)
+// ============================================================================
+
+pub const MAX_SCHEMA_OBJECTS: usize = 32;
+pub const MAX_OBJECT_FIELDS: usize = 32;
+pub const MAX_PATH_EQUATIONS: usize = 32;
+pub const MAX_MIGRATION_ROWS: usize = 512;
+pub const MAX_PATH_LEN: usize = 8;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForeignKeyEdge {
+    pub name: String,
+    pub target_object: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlgebraicObject {
+    pub name: String,
+    pub attributes: Vec<String>,
+    pub foreign_keys: Vec<ForeignKeyEdge>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PathEquation {
+    pub name: String,
+    pub source_object: String,
+    pub lhs_path: Vec<String>,
+    pub rhs_path: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlgebraicSchema {
+    pub schema_id: String,
+    pub objects: Vec<AlgebraicObject>,
+    pub equations: Vec<PathEquation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SchemaMappingFunctor {
+    pub mapping_id: String,
+    pub source_schema: AlgebraicSchema,
+    pub target_schema: AlgebraicSchema,
+    pub object_map: BTreeMap<String, String>,
+    /// Maps `"source_object.fk_name"` -> `"target_fk_name"` on `object_map[source_object]`.
+    pub morphism_map: BTreeMap<String, String>,
+    /// Maps `"source_object.attr_name"` -> `"target_attr_name"` on `object_map[source_object]`.
+    pub attribute_map: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlgebraicRow {
+    pub object: String,
+    pub row_key: String,
+    pub lineage_key: String,
+    pub content_sha256: String,
+    pub split: String,
+    pub attributes: BTreeMap<String, String>,
+    pub foreign_keys: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlgebraicInstance {
+    pub instance_id: String,
+    pub schema_id: String,
+    pub rows: Vec<AlgebraicRow>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MigrationViolationKind {
+    OrphanForeignKey,
+    PathEquationViolation,
+    NonInjectiveObjectMapping,
+    CollapsedDistinctKeys,
+    DroppedAttribute,
+    LineageMismatch,
+    CrossSplitLineageMerge,
+    RoundTripCardinalityMismatch,
+    RightKanFiberDrop,
+}
+
+impl MigrationViolationKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::OrphanForeignKey => "orphan_foreign_key",
+            Self::PathEquationViolation => "path_equation_violation",
+            Self::NonInjectiveObjectMapping => "non_injective_object_mapping",
+            Self::CollapsedDistinctKeys => "collapsed_distinct_keys",
+            Self::DroppedAttribute => "dropped_attribute",
+            Self::LineageMismatch => "lineage_mismatch",
+            Self::CrossSplitLineageMerge => "cross_split_lineage_merge",
+            Self::RoundTripCardinalityMismatch => "round_trip_cardinality_mismatch",
+            Self::RightKanFiberDrop => "right_kan_fiber_drop",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MigrationViolation {
+    pub kind: MigrationViolationKind,
+    pub object: String,
+    pub row_key: Option<String>,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FunctorialMigrationReport {
+    pub mapping_id: String,
+    pub source_schema_id: String,
+    pub target_schema_id: String,
+    pub instance_id: String,
+    pub source_row_count: usize,
+    pub sigma_row_count: usize,
+    pub delta_sigma_row_count: usize,
+    pub pi_row_count: usize,
+    pub pi_dropped_rows: usize,
+    pub referential_integrity_ok: bool,
+    pub path_equations_preserved: bool,
+    pub functor_injective_on_objects: bool,
+    pub round_trip_unit_isomorphism: bool,
+    pub lineage_equivalence_preserved: bool,
+    pub lossless: bool,
+    pub source_lineage_digest: String,
+    pub round_trip_lineage_digest: String,
+    pub violations: Vec<MigrationViolation>,
+}
+
+fn validate_algebraic_schema(
+    schema: &AlgebraicSchema,
+    role: &str,
+) -> Result<BTreeMap<String, AlgebraicObject>, String> {
+    if !bounded(&schema.schema_id) {
+        return Err(format!(
+            "{role}.schema_id must be 1..={MAX_FIELD_BYTES} bytes"
+        ));
+    }
+    if schema.objects.is_empty() || schema.objects.len() > MAX_SCHEMA_OBJECTS {
+        return Err(format!(
+            "{role}.objects must contain 1..={MAX_SCHEMA_OBJECTS} objects"
+        ));
+    }
+    if schema.equations.len() > MAX_PATH_EQUATIONS {
+        return Err(format!(
+            "{role}.equations exceeds maximum ({MAX_PATH_EQUATIONS})"
+        ));
+    }
+    let mut map = BTreeMap::new();
+    for obj in &schema.objects {
+        if !bounded(&obj.name) {
+            return Err(format!("{role} object name must be bounded"));
+        }
+        if obj.attributes.len() > MAX_OBJECT_FIELDS || obj.foreign_keys.len() > MAX_OBJECT_FIELDS {
+            return Err(format!(
+                "{role} object {:?} exceeds {MAX_OBJECT_FIELDS} attributes/foreign_keys",
+                obj.name
+            ));
+        }
+        let mut attrs = BTreeSet::new();
+        for attr in &obj.attributes {
+            if !bounded(attr) || !attrs.insert(attr.as_str()) {
+                return Err(format!(
+                    "{role} object {:?} has invalid or duplicate attribute {attr:?}",
+                    obj.name
+                ));
+            }
+        }
+        let mut fks = BTreeSet::new();
+        for fk in &obj.foreign_keys {
+            if !bounded(&fk.name) || !bounded(&fk.target_object) || !fks.insert(fk.name.as_str()) {
+                return Err(format!(
+                    "{role} object {:?} has invalid or duplicate foreign key {:?}",
+                    obj.name, fk.name
+                ));
+            }
+        }
+        if map.insert(obj.name.clone(), obj.clone()).is_some() {
+            return Err(format!("{role} has duplicate object {:?}", obj.name));
+        }
+    }
+    for obj in &schema.objects {
+        for fk in &obj.foreign_keys {
+            if !map.contains_key(&fk.target_object) {
+                return Err(format!(
+                    "{role} foreign key {:?}.{:?} references unknown object {:?}",
+                    obj.name, fk.name, fk.target_object
+                ));
+            }
+        }
+    }
+    let mut eq_names = BTreeSet::new();
+    for eq in &schema.equations {
+        if !bounded(&eq.name) || !eq_names.insert(eq.name.as_str()) {
+            return Err(format!("{role} has invalid or duplicate path equation"));
+        }
+        if eq.lhs_path.is_empty()
+            || eq.rhs_path.is_empty()
+            || eq.lhs_path.len() > MAX_PATH_LEN
+            || eq.rhs_path.len() > MAX_PATH_LEN
+        {
+            return Err(format!(
+                "{role} path equation {:?} paths must have 1..={MAX_PATH_LEN} hops",
+                eq.name
+            ));
+        }
+        let lhs_end = resolve_schema_path(&map, &eq.source_object, &eq.lhs_path, role, &eq.name)?;
+        let rhs_end = resolve_schema_path(&map, &eq.source_object, &eq.rhs_path, role, &eq.name)?;
+        if lhs_end != rhs_end {
+            return Err(format!(
+                "{role} path equation {:?} has mismatched codomains {lhs_end:?} != {rhs_end:?}",
+                eq.name
+            ));
+        }
+    }
+    Ok(map)
+}
+
+fn resolve_schema_path(
+    objects: &BTreeMap<String, AlgebraicObject>,
+    start_object: &str,
+    path: &[String],
+    role: &str,
+    eq_name: &str,
+) -> Result<String, String> {
+    let mut cur = start_object.to_string();
+    for hop in path {
+        let obj = objects.get(&cur).ok_or_else(|| {
+            format!("{role} path equation {eq_name:?} references unknown object {cur:?}")
+        })?;
+        let fk = obj
+            .foreign_keys
+            .iter()
+            .find(|f| &f.name == hop)
+            .ok_or_else(|| {
+                format!("{role} path equation {eq_name:?} hop {hop:?} missing on object {cur:?}")
+            })?;
+        cur = fk.target_object.clone();
+    }
+    Ok(cur)
+}
+
+fn eval_instance_path(
+    schema_objs: &BTreeMap<String, AlgebraicObject>,
+    rows_by_obj: &BTreeMap<String, BTreeMap<String, AlgebraicRow>>,
+    start_object: &str,
+    start_key: &str,
+    path: &[String],
+) -> Result<String, String> {
+    let mut cur_obj = start_object.to_string();
+    let mut cur_key = start_key.to_string();
+    for hop in path {
+        let row = rows_by_obj
+            .get(&cur_obj)
+            .and_then(|m| m.get(&cur_key))
+            .ok_or_else(|| format!("missing row ({cur_obj}, {cur_key}) during path traversal"))?;
+        let next_key = row
+            .foreign_keys
+            .get(hop)
+            .ok_or_else(|| format!("missing foreign key {hop:?} on ({cur_obj}, {cur_key})"))?;
+        let target_obj = schema_objs
+            .get(&cur_obj)
+            .and_then(|o| o.foreign_keys.iter().find(|f| &f.name == hop))
+            .map(|f| f.target_object.as_str())
+            .ok_or_else(|| format!("unknown schema foreign key {hop:?} on {cur_obj}"))?;
+        if !rows_by_obj
+            .get(target_obj)
+            .is_some_and(|m| m.contains_key(next_key))
+        {
+            return Err(format!(
+                "orphan foreign key {hop:?} on ({cur_obj}, {cur_key}) -> ({target_obj}, {next_key})"
+            ));
+        }
+        cur_obj = target_obj.to_string();
+        cur_key = next_key.clone();
+    }
+    Ok(cur_key)
+}
+
+fn instance_lineage_digest(rows: &[AlgebraicRow]) -> String {
+    let mut canonical: Vec<String> = rows
+        .iter()
+        .map(|r| {
+            format!(
+                "{}|{}|{}|{}|{}",
+                r.object, r.row_key, r.split, r.lineage_key, r.content_sha256
+            )
+        })
+        .collect();
+    canonical.sort();
+    sha256_hex(canonical.join("\n").as_bytes())
+}
+
+/// Checks functorial Kan-extension migration invariants (Spivak et al.,
+/// `arXiv:1602.03501`, `#17`) on a bounded schema mapping `F : C -> D` and
+/// algebraic database instance `I : C -> Set`.
+///
+/// Computes `Sigma_F(I)` (left Kan pushforward), `Delta_F(Sigma_F(I))`
+/// (pullback round-trip unit `eta_I : I -> Delta_F(Sigma_F(I))`), and
+/// `Pi_F`-style fiber completeness, verifying referential integrity (no
+/// orphan foreign keys), path equations, object/key injectivity, and
+/// cryptographic lineage equivalence.
+pub fn check_functorial_migration_invariants(
+    mapping: &SchemaMappingFunctor,
+    instance: &AlgebraicInstance,
+) -> Result<FunctorialMigrationReport, String> {
+    if !bounded(&mapping.mapping_id) || !bounded(&instance.instance_id) {
+        return Err("mapping_id and instance_id must be 1..=128 bytes".into());
+    }
+    let src_objs = validate_algebraic_schema(&mapping.source_schema, "source_schema")?;
+    let tgt_objs = validate_algebraic_schema(&mapping.target_schema, "target_schema")?;
+    if instance.schema_id != mapping.source_schema.schema_id {
+        return Err(format!(
+            "instance schema_id {:?} does not match mapping source_schema {:?}",
+            instance.schema_id, mapping.source_schema.schema_id
+        ));
+    }
+    if instance.rows.len() > MAX_MIGRATION_ROWS {
+        return Err(format!(
+            "instance rows ({}) exceed MAX_MIGRATION_ROWS ({MAX_MIGRATION_ROWS})",
+            instance.rows.len()
+        ));
+    }
+
+    // Verify functor F maps every source object and foreign-key morphism coherently.
+    for src_obj in src_objs.values() {
+        let Some(tgt_obj_name) = mapping.object_map.get(&src_obj.name) else {
+            return Err(format!(
+                "object_map missing source object {:?}",
+                src_obj.name
+            ));
+        };
+        let Some(tgt_obj) = tgt_objs.get(tgt_obj_name) else {
+            return Err(format!(
+                "object_map maps {:?} to unknown target object {tgt_obj_name:?}",
+                src_obj.name
+            ));
+        };
+        for fk in &src_obj.foreign_keys {
+            let key = format!("{}.{}", src_obj.name, fk.name);
+            let Some(mapped_fk_name) = mapping.morphism_map.get(&key) else {
+                return Err(format!("morphism_map missing source foreign key {key:?}"));
+            };
+            let Some(mapped_fk) = tgt_obj
+                .foreign_keys
+                .iter()
+                .find(|f| &f.name == mapped_fk_name)
+            else {
+                return Err(format!(
+                    "morphism_map maps {key:?} to unknown foreign key {mapped_fk_name:?} on {tgt_obj_name:?}"
+                ));
+            };
+            let expected_target_obj = mapping
+                .object_map
+                .get(&fk.target_object)
+                .ok_or_else(|| format!("object_map missing fk target {:?}", fk.target_object))?;
+            if &mapped_fk.target_object != expected_target_obj {
+                return Err(format!(
+                    "functorial codomain mismatch for {key:?}: target fk {mapped_fk_name:?} points to {:?}, expected {expected_target_obj:?}",
+                    mapped_fk.target_object
+                ));
+            }
+        }
+    }
+
+    // Validate source rows and build indexed source instance I.
+    let mut src_by_obj: BTreeMap<String, BTreeMap<String, AlgebraicRow>> = BTreeMap::new();
+    for row in &instance.rows {
+        if !bounded(&row.object)
+            || !bounded(&row.row_key)
+            || !bounded(&row.lineage_key)
+            || !bounded(&row.split)
+            || !is_sha256_hex(&row.content_sha256)
+        {
+            return Err(format!(
+                "invalid row identity/lineage/sha256 on ({:?}, {:?})",
+                row.object, row.row_key
+            ));
+        }
+        if !src_objs.contains_key(&row.object) {
+            return Err(format!(
+                "row ({:?}, {:?}) references unknown source object",
+                row.object, row.row_key
+            ));
+        }
+        let entry = src_by_obj.entry(row.object.clone()).or_default();
+        if entry.insert(row.row_key.clone(), row.clone()).is_some() {
+            return Err(format!(
+                "duplicate primary row_key {:?} on source object {:?}",
+                row.row_key, row.object
+            ));
+        }
+    }
+
+    let mut violations = Vec::new();
+    let mut referential_integrity_ok = true;
+    let mut path_equations_preserved = true;
+
+    // 1. Check source instance referential integrity (no orphan foreign keys).
+    for row in &instance.rows {
+        let obj_def = &src_objs[&row.object];
+        for fk in &obj_def.foreign_keys {
+            match row.foreign_keys.get(&fk.name) {
+                None => {
+                    referential_integrity_ok = false;
+                    violations.push(MigrationViolation {
+                        kind: MigrationViolationKind::OrphanForeignKey,
+                        object: row.object.clone(),
+                        row_key: Some(row.row_key.clone()),
+                        detail: format!(
+                            "missing foreign key {:?} -> {}",
+                            fk.name, fk.target_object
+                        ),
+                    });
+                }
+                Some(target_key) => {
+                    if !src_by_obj
+                        .get(&fk.target_object)
+                        .is_some_and(|m| m.contains_key(target_key))
+                    {
+                        referential_integrity_ok = false;
+                        violations.push(MigrationViolation {
+                            kind: MigrationViolationKind::OrphanForeignKey,
+                            object: row.object.clone(),
+                            row_key: Some(row.row_key.clone()),
+                            detail: format!(
+                                "orphan foreign key {:?}={target_key:?} missing in target {:?}",
+                                fk.name, fk.target_object
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Check source path equations on I.
+    for eq in &mapping.source_schema.equations {
+        if let Some(obj_rows) = src_by_obj.get(&eq.source_object) {
+            for row_key in obj_rows.keys() {
+                let lhs = eval_instance_path(
+                    &src_objs,
+                    &src_by_obj,
+                    &eq.source_object,
+                    row_key,
+                    &eq.lhs_path,
+                );
+                let rhs = eval_instance_path(
+                    &src_objs,
+                    &src_by_obj,
+                    &eq.source_object,
+                    row_key,
+                    &eq.rhs_path,
+                );
+                match (lhs, rhs) {
+                    (Ok(l), Ok(r)) if l == r => {}
+                    (Ok(l), Ok(r)) => {
+                        path_equations_preserved = false;
+                        violations.push(MigrationViolation {
+                            kind: MigrationViolationKind::PathEquationViolation,
+                            object: eq.source_object.clone(),
+                            row_key: Some(row_key.clone()),
+                            detail: format!(
+                                "path equation {:?} failed: lhs={l:?} != rhs={r:?}",
+                                eq.name
+                            ),
+                        });
+                    }
+                    (Err(e), _) | (_, Err(e)) => {
+                        path_equations_preserved = false;
+                        violations.push(MigrationViolation {
+                            kind: MigrationViolationKind::PathEquationViolation,
+                            object: eq.source_object.clone(),
+                            row_key: Some(row_key.clone()),
+                            detail: format!("path equation {:?} unresolved: {e}", eq.name),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Check object_map injectivity and attribute_map injectivity/completeness.
+    let mut preimages_by_target: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (src_name, tgt_name) in &mapping.object_map {
+        preimages_by_target
+            .entry(tgt_name.clone())
+            .or_default()
+            .push(src_name.clone());
+    }
+    let mut functor_injective_on_objects = true;
+    for (tgt_name, srcs) in &preimages_by_target {
+        if srcs.len() > 1 {
+            functor_injective_on_objects = false;
+            violations.push(MigrationViolation {
+                kind: MigrationViolationKind::NonInjectiveObjectMapping,
+                object: tgt_name.clone(),
+                row_key: None,
+                detail: format!(
+                    "multiple source objects {:?} collapsed into target object {tgt_name:?}",
+                    srcs
+                ),
+            });
+        }
+    }
+
+    let mut dropped_attribute_keys: BTreeSet<(String, String)> = BTreeSet::new();
+    for src_obj in src_objs.values() {
+        let tgt_obj = &tgt_objs[&mapping.object_map[&src_obj.name]];
+        let mut seen_tgt_attrs = BTreeSet::new();
+        for attr in &src_obj.attributes {
+            let map_key = format!("{}.{}", src_obj.name, attr);
+            match mapping.attribute_map.get(&map_key) {
+                None => {
+                    dropped_attribute_keys.insert((src_obj.name.clone(), attr.clone()));
+                    violations.push(MigrationViolation {
+                        kind: MigrationViolationKind::DroppedAttribute,
+                        object: src_obj.name.clone(),
+                        row_key: None,
+                        detail: format!("attribute {map_key:?} omitted from attribute_map"),
+                    });
+                }
+                Some(tgt_attr) => {
+                    if !tgt_obj.attributes.contains(tgt_attr)
+                        || !seen_tgt_attrs.insert(tgt_attr.clone())
+                    {
+                        dropped_attribute_keys.insert((src_obj.name.clone(), attr.clone()));
+                        violations.push(MigrationViolation {
+                            kind: MigrationViolationKind::DroppedAttribute,
+                            object: src_obj.name.clone(),
+                            row_key: None,
+                            detail: format!(
+                                "attribute {map_key:?} mapped to missing or colliding target attribute {tgt_attr:?}"
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Execute Sigma_F(I) (left Kan pushforward along F).
+    let mut sigma_by_obj: BTreeMap<String, BTreeMap<String, AlgebraicRow>> = BTreeMap::new();
+    for row in &instance.rows {
+        let tgt_obj_name = &mapping.object_map[&row.object];
+        let mut mapped_attrs = BTreeMap::new();
+        for (attr, val) in &row.attributes {
+            let map_key = format!("{}.{}", row.object, attr);
+            if let Some(tgt_attr) = mapping.attribute_map.get(&map_key) {
+                if tgt_objs[tgt_obj_name].attributes.contains(tgt_attr) {
+                    mapped_attrs.insert(tgt_attr.clone(), val.clone());
+                }
+            }
+        }
+        let mut mapped_fks = BTreeMap::new();
+        for (fk, target_key) in &row.foreign_keys {
+            let map_key = format!("{}.{}", row.object, fk);
+            if let Some(tgt_fk) = mapping.morphism_map.get(&map_key) {
+                mapped_fks.insert(tgt_fk.clone(), target_key.clone());
+            }
+        }
+        let pushed = AlgebraicRow {
+            object: tgt_obj_name.clone(),
+            row_key: row.row_key.clone(),
+            lineage_key: row.lineage_key.clone(),
+            content_sha256: row.content_sha256.clone(),
+            split: row.split.clone(),
+            attributes: mapped_attrs,
+            foreign_keys: mapped_fks,
+        };
+        let tgt_table = sigma_by_obj.entry(tgt_obj_name.clone()).or_default();
+        if let Some(existing) = tgt_table.get(&pushed.row_key) {
+            violations.push(MigrationViolation {
+                kind: MigrationViolationKind::CollapsedDistinctKeys,
+                object: tgt_obj_name.clone(),
+                row_key: Some(pushed.row_key.clone()),
+                detail: format!(
+                    "Sigma_F quotient merged distinct source rows onto ({tgt_obj_name:?}, {:?})",
+                    pushed.row_key
+                ),
+            });
+            if existing.split != pushed.split
+                || existing.lineage_key != pushed.lineage_key
+                || existing.content_sha256 != pushed.content_sha256
+            {
+                violations.push(MigrationViolation {
+                    kind: MigrationViolationKind::CrossSplitLineageMerge,
+                    object: tgt_obj_name.clone(),
+                    row_key: Some(pushed.row_key.clone()),
+                    detail: format!(
+                        "Sigma_F merged distinct split/lineage identities: ({}, {}) vs ({}, {})",
+                        existing.split, existing.lineage_key, pushed.split, pushed.lineage_key
+                    ),
+                });
+            }
+        } else {
+            tgt_table.insert(pushed.row_key.clone(), pushed);
+        }
+    }
+    let sigma_row_count: usize = sigma_by_obj.values().map(BTreeMap::len).sum();
+
+    // Check referential integrity and target path equations in Sigma_F(I).
+    for (tgt_obj_name, tgt_rows) in &sigma_by_obj {
+        let tgt_def = &tgt_objs[tgt_obj_name];
+        for (row_key, row) in tgt_rows {
+            for fk in &tgt_def.foreign_keys {
+                match row.foreign_keys.get(&fk.name) {
+                    None => {
+                        referential_integrity_ok = false;
+                        violations.push(MigrationViolation {
+                            kind: MigrationViolationKind::OrphanForeignKey,
+                            object: tgt_obj_name.clone(),
+                            row_key: Some(row_key.clone()),
+                            detail: format!("target Sigma_F row missing fk {:?}", fk.name),
+                        });
+                    }
+                    Some(target_key) => {
+                        if !sigma_by_obj
+                            .get(&fk.target_object)
+                            .is_some_and(|m| m.contains_key(target_key))
+                        {
+                            referential_integrity_ok = false;
+                            violations.push(MigrationViolation {
+                                kind: MigrationViolationKind::OrphanForeignKey,
+                                object: tgt_obj_name.clone(),
+                                row_key: Some(row_key.clone()),
+                                detail: format!(
+                                    "target Sigma_F orphan fk {:?}={target_key:?} missing in {:?}",
+                                    fk.name, fk.target_object
+                                ),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for eq in &mapping.target_schema.equations {
+        if let Some(obj_rows) = sigma_by_obj.get(&eq.source_object) {
+            for row_key in obj_rows.keys() {
+                if eval_instance_path(
+                    &tgt_objs,
+                    &sigma_by_obj,
+                    &eq.source_object,
+                    row_key,
+                    &eq.lhs_path,
+                ) != eval_instance_path(
+                    &tgt_objs,
+                    &sigma_by_obj,
+                    &eq.source_object,
+                    row_key,
+                    &eq.rhs_path,
+                ) {
+                    path_equations_preserved = false;
+                    violations.push(MigrationViolation {
+                        kind: MigrationViolationKind::PathEquationViolation,
+                        object: eq.source_object.clone(),
+                        row_key: Some(row_key.clone()),
+                        detail: format!("target path equation {:?} failed in Sigma_F(I)", eq.name),
+                    });
+                }
+            }
+        }
+    }
+
+    // 5. Execute Delta_F(Sigma_F(I)) (pullback along F) and verify unit eta_I : I -> Delta_F(Sigma_F(I)).
+    let mut delta_sigma_rows = Vec::new();
+    let mut delta_sigma_by_obj: BTreeMap<String, BTreeMap<String, AlgebraicRow>> = BTreeMap::new();
+    for src_obj in src_objs.values() {
+        let tgt_obj_name = &mapping.object_map[&src_obj.name];
+        if let Some(tgt_rows) = sigma_by_obj.get(tgt_obj_name) {
+            for tgt_row in tgt_rows.values() {
+                let mut pulled_attrs = BTreeMap::new();
+                for attr in &src_obj.attributes {
+                    let map_key = format!("{}.{}", src_obj.name, attr);
+                    if let Some(tgt_attr) = mapping.attribute_map.get(&map_key) {
+                        if let Some(val) = tgt_row.attributes.get(tgt_attr) {
+                            pulled_attrs.insert(attr.clone(), val.clone());
+                        }
+                    }
+                }
+                let mut pulled_fks = BTreeMap::new();
+                for fk in &src_obj.foreign_keys {
+                    let map_key = format!("{}.{}", src_obj.name, fk.name);
+                    if let Some(tgt_fk) = mapping.morphism_map.get(&map_key) {
+                        if let Some(val) = tgt_row.foreign_keys.get(tgt_fk) {
+                            pulled_fks.insert(fk.name.clone(), val.clone());
+                        }
+                    }
+                }
+                let pulled = AlgebraicRow {
+                    object: src_obj.name.clone(),
+                    row_key: tgt_row.row_key.clone(),
+                    lineage_key: tgt_row.lineage_key.clone(),
+                    content_sha256: tgt_row.content_sha256.clone(),
+                    split: tgt_row.split.clone(),
+                    attributes: pulled_attrs,
+                    foreign_keys: pulled_fks,
+                };
+                delta_sigma_by_obj
+                    .entry(src_obj.name.clone())
+                    .or_default()
+                    .insert(pulled.row_key.clone(), pulled.clone());
+                delta_sigma_rows.push(pulled);
+            }
+        }
+    }
+
+    let delta_sigma_row_count = delta_sigma_rows.len();
+    let mut round_trip_unit_isomorphism = true;
+    for src_obj_name in src_objs.keys() {
+        let src_count = src_by_obj.get(src_obj_name).map_or(0, BTreeMap::len);
+        let rt_count = delta_sigma_by_obj
+            .get(src_obj_name)
+            .map_or(0, BTreeMap::len);
+        if src_count != rt_count {
+            round_trip_unit_isomorphism = false;
+            violations.push(MigrationViolation {
+                kind: MigrationViolationKind::RoundTripCardinalityMismatch,
+                object: src_obj_name.clone(),
+                row_key: None,
+                detail: format!(
+                    "Delta_F(Sigma_F(I)) cardinality mismatch on {src_obj_name:?}: source={src_count} != round_trip={rt_count}"
+                ),
+            });
+        }
+    }
+    for src_row in &instance.rows {
+        let Some(rt_row) = delta_sigma_by_obj
+            .get(&src_row.object)
+            .and_then(|m| m.get(&src_row.row_key))
+        else {
+            round_trip_unit_isomorphism = false;
+            violations.push(MigrationViolation {
+                kind: MigrationViolationKind::RoundTripCardinalityMismatch,
+                object: src_row.object.clone(),
+                row_key: Some(src_row.row_key.clone()),
+                detail: "source row absent after Delta_F(Sigma_F(I))".into(),
+            });
+            continue;
+        };
+        if rt_row.lineage_key != src_row.lineage_key
+            || rt_row.content_sha256 != src_row.content_sha256
+            || rt_row.split != src_row.split
+        {
+            round_trip_unit_isomorphism = false;
+            violations.push(MigrationViolation {
+                kind: MigrationViolationKind::LineageMismatch,
+                object: src_row.object.clone(),
+                row_key: Some(src_row.row_key.clone()),
+                detail: format!(
+                    "lineage mismatch after round-trip: expected ({}, {}), got ({}, {})",
+                    src_row.lineage_key,
+                    src_row.content_sha256,
+                    rt_row.lineage_key,
+                    rt_row.content_sha256
+                ),
+            });
+        }
+        if rt_row.attributes != src_row.attributes || rt_row.foreign_keys != src_row.foreign_keys {
+            round_trip_unit_isomorphism = false;
+            if rt_row.attributes != src_row.attributes {
+                violations.push(MigrationViolation {
+                    kind: MigrationViolationKind::DroppedAttribute,
+                    object: src_row.object.clone(),
+                    row_key: Some(src_row.row_key.clone()),
+                    detail: "attributes altered or dropped across Delta_F(Sigma_F(I))".into(),
+                });
+            }
+        }
+    }
+
+    // 6. Check Pi_F-style fiber completeness across preimages & valid foreign keys.
+    let mut pi_row_count: usize = 0;
+    let mut pi_dropped_rows: usize = 0;
+    for (tgt_obj_name, srcs) in &preimages_by_target {
+        if srcs.len() == 1 {
+            let src_name = &srcs[0];
+            let src_def = &src_objs[src_name];
+            if let Some(rows) = src_by_obj.get(src_name) {
+                for (rk, row) in rows {
+                    let all_fks_valid = src_def.foreign_keys.iter().all(|fk| {
+                        row.foreign_keys.get(&fk.name).is_some_and(|tk| {
+                            src_by_obj
+                                .get(&fk.target_object)
+                                .is_some_and(|m| m.contains_key(tk))
+                        })
+                    });
+                    if all_fks_valid {
+                        pi_row_count += 1;
+                    } else {
+                        pi_dropped_rows += 1;
+                        violations.push(MigrationViolation {
+                            kind: MigrationViolationKind::RightKanFiberDrop,
+                            object: tgt_obj_name.clone(),
+                            row_key: Some(rk.clone()),
+                            detail: format!(
+                                "Pi_F fiber incomplete due to unresolved foreign key on ({src_name:?}, {rk:?})"
+                            ),
+                        });
+                    }
+                }
+            }
+        } else {
+            // Multi-source fiber product retains keys present across all preimage tables.
+            let mut key_sets: Vec<BTreeSet<&str>> = Vec::new();
+            let mut total_in_preimage = 0usize;
+            for src_name in srcs {
+                let keys: BTreeSet<&str> = src_by_obj
+                    .get(src_name)
+                    .map(|m| m.keys().map(String::as_str).collect())
+                    .unwrap_or_default();
+                total_in_preimage += keys.len();
+                key_sets.push(keys);
+            }
+            let common: BTreeSet<&str> = if let Some((first, rest)) = key_sets.split_first() {
+                first
+                    .iter()
+                    .copied()
+                    .filter(|k| rest.iter().all(|s| s.contains(k)))
+                    .collect()
+            } else {
+                BTreeSet::new()
+            };
+            let dropped = total_in_preimage.saturating_sub(common.len());
+            pi_row_count += common.len();
+            pi_dropped_rows += dropped;
+            if dropped > 0 {
+                violations.push(MigrationViolation {
+                    kind: MigrationViolationKind::RightKanFiberDrop,
+                    object: tgt_obj_name.clone(),
+                    row_key: None,
+                    detail: format!(
+                        "Pi_F fiber join across {:?} dropped {dropped} unmatched rows",
+                        srcs
+                    ),
+                });
+            }
+        }
+    }
+
+    let source_lineage_digest = instance_lineage_digest(&instance.rows);
+    let round_trip_lineage_digest = instance_lineage_digest(&delta_sigma_rows);
+    let has_cross_split_merge = violations
+        .iter()
+        .any(|v| v.kind == MigrationViolationKind::CrossSplitLineageMerge);
+    let lineage_equivalence_preserved =
+        source_lineage_digest == round_trip_lineage_digest && !has_cross_split_merge;
+    let lossless = referential_integrity_ok
+        && path_equations_preserved
+        && functor_injective_on_objects
+        && dropped_attribute_keys.is_empty()
+        && round_trip_unit_isomorphism
+        && lineage_equivalence_preserved
+        && pi_dropped_rows == 0
+        && violations.is_empty();
+
+    Ok(FunctorialMigrationReport {
+        mapping_id: mapping.mapping_id.clone(),
+        source_schema_id: mapping.source_schema.schema_id.clone(),
+        target_schema_id: mapping.target_schema.schema_id.clone(),
+        instance_id: instance.instance_id.clone(),
+        source_row_count: instance.rows.len(),
+        sigma_row_count,
+        delta_sigma_row_count,
+        pi_row_count,
+        pi_dropped_rows,
+        referential_integrity_ok,
+        path_equations_preserved,
+        functor_injective_on_objects,
+        round_trip_unit_isomorphism,
+        lineage_equivalence_preserved,
+        lossless,
+        source_lineage_digest,
+        round_trip_lineage_digest,
+        violations,
+    })
+}
+
+#[cfg(test)]
+mod functorial_tests {
+    use super::*;
+
+    fn mk_schemas() -> (AlgebraicSchema, AlgebraicSchema) {
+        let v1 = AlgebraicSchema {
+            schema_id: "cohort-v1".into(),
+            objects: vec![
+                AlgebraicObject {
+                    name: "ontology".into(),
+                    attributes: vec!["name".into()],
+                    foreign_keys: vec![],
+                },
+                AlgebraicObject {
+                    name: "axiom".into(),
+                    attributes: vec!["axiom_type".into()],
+                    foreign_keys: vec![ForeignKeyEdge {
+                        name: "in_ontology".into(),
+                        target_object: "ontology".into(),
+                    }],
+                },
+                AlgebraicObject {
+                    name: "eval_item".into(),
+                    attributes: vec!["prompt_tag".into()],
+                    foreign_keys: vec![
+                        ForeignKeyEdge {
+                            name: "for_axiom".into(),
+                            target_object: "axiom".into(),
+                        },
+                        ForeignKeyEdge {
+                            name: "for_ontology".into(),
+                            target_object: "ontology".into(),
+                        },
+                    ],
+                },
+            ],
+            equations: vec![PathEquation {
+                name: "eval_ontology_commutes".into(),
+                source_object: "eval_item".into(),
+                lhs_path: vec!["for_axiom".into(), "in_ontology".into()],
+                rhs_path: vec!["for_ontology".into()],
+            }],
+        };
+
+        let v2 = AlgebraicSchema {
+            schema_id: "cohort-v2".into(),
+            objects: vec![
+                AlgebraicObject {
+                    name: "ontology_v2".into(),
+                    attributes: vec!["name".into(), "license".into()],
+                    foreign_keys: vec![],
+                },
+                AlgebraicObject {
+                    name: "axiom_v2".into(),
+                    attributes: vec!["axiom_type".into(), "owl_profile".into()],
+                    foreign_keys: vec![ForeignKeyEdge {
+                        name: "in_ontology_v2".into(),
+                        target_object: "ontology_v2".into(),
+                    }],
+                },
+                AlgebraicObject {
+                    name: "eval_item_v2".into(),
+                    attributes: vec!["prompt_tag".into()],
+                    foreign_keys: vec![
+                        ForeignKeyEdge {
+                            name: "for_axiom_v2".into(),
+                            target_object: "axiom_v2".into(),
+                        },
+                        ForeignKeyEdge {
+                            name: "for_ontology_v2".into(),
+                            target_object: "ontology_v2".into(),
+                        },
+                    ],
+                },
+            ],
+            equations: vec![PathEquation {
+                name: "eval_ontology_commutes_v2".into(),
+                source_object: "eval_item_v2".into(),
+                lhs_path: vec!["for_axiom_v2".into(), "in_ontology_v2".into()],
+                rhs_path: vec!["for_ontology_v2".into()],
+            }],
+        };
+        (v1, v2)
+    }
+
+    fn lossless_mapping() -> SchemaMappingFunctor {
+        let (v1, v2) = mk_schemas();
+        SchemaMappingFunctor {
+            mapping_id: "v1-to-v2-lossless".into(),
+            source_schema: v1,
+            target_schema: v2,
+            object_map: BTreeMap::from([
+                ("ontology".into(), "ontology_v2".into()),
+                ("axiom".into(), "axiom_v2".into()),
+                ("eval_item".into(), "eval_item_v2".into()),
+            ]),
+            morphism_map: BTreeMap::from([
+                ("axiom.in_ontology".into(), "in_ontology_v2".into()),
+                ("eval_item.for_axiom".into(), "for_axiom_v2".into()),
+                ("eval_item.for_ontology".into(), "for_ontology_v2".into()),
+            ]),
+            attribute_map: BTreeMap::from([
+                ("ontology.name".into(), "name".into()),
+                ("axiom.axiom_type".into(), "axiom_type".into()),
+                ("eval_item.prompt_tag".into(), "prompt_tag".into()),
+            ]),
+        }
+    }
+
+    fn valid_instance() -> AlgebraicInstance {
+        AlgebraicInstance {
+            instance_id: "onto-inst-1".into(),
+            schema_id: "cohort-v1".into(),
+            rows: vec![
+                AlgebraicRow {
+                    object: "ontology".into(),
+                    row_key: "ont-pizza".into(),
+                    lineage_key: "lin-ont-pizza".into(),
+                    content_sha256: sha256_hex(b"ont-pizza"),
+                    split: "train".into(),
+                    attributes: BTreeMap::from([("name".into(), "pizza".into())]),
+                    foreign_keys: BTreeMap::new(),
+                },
+                AlgebraicRow {
+                    object: "axiom".into(),
+                    row_key: "ax-1".into(),
+                    lineage_key: "lin-ax-1".into(),
+                    content_sha256: sha256_hex(b"ax-1"),
+                    split: "test".into(),
+                    attributes: BTreeMap::from([("axiom_type".into(), "subclass".into())]),
+                    foreign_keys: BTreeMap::from([("in_ontology".into(), "ont-pizza".into())]),
+                },
+                AlgebraicRow {
+                    object: "eval_item".into(),
+                    row_key: "ev-1".into(),
+                    lineage_key: "lin-ev-1".into(),
+                    content_sha256: sha256_hex(b"ev-1"),
+                    split: "test".into(),
+                    attributes: BTreeMap::from([("prompt_tag".into(), "zero-shot".into())]),
+                    foreign_keys: BTreeMap::from([
+                        ("for_axiom".into(), "ax-1".into()),
+                        ("for_ontology".into(), "ont-pizza".into()),
+                    ]),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn functorial_migration_verifies_lossless_delta_sigma_round_trip_and_lineage() {
+        let report =
+            check_functorial_migration_invariants(&lossless_mapping(), &valid_instance()).unwrap();
+        assert!(report.lossless);
+        assert!(report.referential_integrity_ok);
+        assert!(report.path_equations_preserved);
+        assert!(report.functor_injective_on_objects);
+        assert!(report.round_trip_unit_isomorphism);
+        assert!(report.lineage_equivalence_preserved);
+        assert_eq!(report.source_row_count, 3);
+        assert_eq!(report.sigma_row_count, 3);
+        assert_eq!(report.delta_sigma_row_count, 3);
+        assert_eq!(report.pi_row_count, 3);
+        assert_eq!(report.pi_dropped_rows, 0);
+        assert_eq!(
+            report.source_lineage_digest,
+            report.round_trip_lineage_digest
+        );
+        assert!(report.violations.is_empty());
+    }
+
+    #[test]
+    fn functorial_migration_catches_orphan_foreign_keys_and_path_equation_violations() {
+        let mut orphan_inst = valid_instance();
+        orphan_inst.rows[1]
+            .foreign_keys
+            .insert("in_ontology".into(), "ont-missing".into());
+        let report =
+            check_functorial_migration_invariants(&lossless_mapping(), &orphan_inst).unwrap();
+        assert!(!report.lossless);
+        assert!(!report.referential_integrity_ok);
+        assert!(!report.path_equations_preserved);
+        assert!(report
+            .violations
+            .iter()
+            .any(|v| v.kind == MigrationViolationKind::OrphanForeignKey));
+        assert!(report
+            .violations
+            .iter()
+            .any(|v| v.kind == MigrationViolationKind::RightKanFiberDrop));
+
+        // Non-commuting path equation with valid FKs.
+        let mut path_inst = valid_instance();
+        path_inst.rows.push(AlgebraicRow {
+            object: "ontology".into(),
+            row_key: "ont-conf".into(),
+            lineage_key: "lin-ont-conf".into(),
+            content_sha256: sha256_hex(b"ont-conf"),
+            split: "train".into(),
+            attributes: BTreeMap::from([("name".into(), "conf".into())]),
+            foreign_keys: BTreeMap::new(),
+        });
+        path_inst.rows[2]
+            .foreign_keys
+            .insert("for_ontology".into(), "ont-conf".into());
+        let path_report =
+            check_functorial_migration_invariants(&lossless_mapping(), &path_inst).unwrap();
+        assert!(!path_report.lossless);
+        assert!(path_report.referential_integrity_ok);
+        assert!(!path_report.path_equations_preserved);
+        assert!(path_report
+            .violations
+            .iter()
+            .any(|v| v.kind == MigrationViolationKind::PathEquationViolation));
+    }
+
+    #[test]
+    fn functorial_migration_catches_lossy_entity_collapse_and_dropped_attributes() {
+        // Lossy mapping: collapses two source objects (`ontology` & `axiom`) into one target object,
+        // and drops `axiom.axiom_type`!
+        let src = AlgebraicSchema {
+            schema_id: "lossy-src".into(),
+            objects: vec![
+                AlgebraicObject {
+                    name: "train_pool".into(),
+                    attributes: vec!["label".into()],
+                    foreign_keys: vec![],
+                },
+                AlgebraicObject {
+                    name: "eval_pool".into(),
+                    attributes: vec!["label".into()],
+                    foreign_keys: vec![],
+                },
+            ],
+            equations: vec![],
+        };
+        let tgt = AlgebraicSchema {
+            schema_id: "lossy-tgt".into(),
+            objects: vec![AlgebraicObject {
+                name: "merged_pool".into(),
+                attributes: vec![],
+                foreign_keys: vec![],
+            }],
+            equations: vec![],
+        };
+        let mapping = SchemaMappingFunctor {
+            mapping_id: "lossy-collapse".into(),
+            source_schema: src,
+            target_schema: tgt,
+            object_map: BTreeMap::from([
+                ("train_pool".into(), "merged_pool".into()),
+                ("eval_pool".into(), "merged_pool".into()),
+            ]),
+            morphism_map: BTreeMap::new(),
+            attribute_map: BTreeMap::new(),
+        };
+        let inst = AlgebraicInstance {
+            instance_id: "collapse-inst".into(),
+            schema_id: "lossy-src".into(),
+            rows: vec![
+                AlgebraicRow {
+                    object: "train_pool".into(),
+                    row_key: "shared-id-1".into(),
+                    lineage_key: "lin-train".into(),
+                    content_sha256: sha256_hex(b"train-row"),
+                    split: "train".into(),
+                    attributes: BTreeMap::from([("label".into(), "A".into())]),
+                    foreign_keys: BTreeMap::new(),
+                },
+                AlgebraicRow {
+                    object: "eval_pool".into(),
+                    row_key: "shared-id-1".into(),
+                    lineage_key: "lin-eval".into(),
+                    content_sha256: sha256_hex(b"eval-row"),
+                    split: "test".into(),
+                    attributes: BTreeMap::from([("label".into(), "B".into())]),
+                    foreign_keys: BTreeMap::new(),
+                },
+            ],
+        };
+        let report = check_functorial_migration_invariants(&mapping, &inst).unwrap();
+        assert!(!report.lossless);
+        assert!(!report.functor_injective_on_objects);
+        assert!(!report.round_trip_unit_isomorphism);
+        assert!(!report.lineage_equivalence_preserved);
+        assert!(report
+            .violations
+            .iter()
+            .any(|v| v.kind == MigrationViolationKind::NonInjectiveObjectMapping));
+        assert!(report
+            .violations
+            .iter()
+            .any(|v| v.kind == MigrationViolationKind::CollapsedDistinctKeys));
+        assert!(report
+            .violations
+            .iter()
+            .any(|v| v.kind == MigrationViolationKind::CrossSplitLineageMerge));
+        assert!(report
+            .violations
+            .iter()
+            .any(|v| v.kind == MigrationViolationKind::DroppedAttribute));
+    }
+}

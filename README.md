@@ -28,9 +28,10 @@ cargo run --locked -- import-marin-mochi --out runs/marin-mochi
 cargo run --locked -- compare-tagging-passes --out runs/tagging-passes
 cargo run --locked -- qualify-ssr --out runs/ssr-qualification
 cargo run --locked -- compare-rollout-chaining --out runs/rollout-chaining
+cargo run --locked -- compare-ontoaxiom --out runs/ontoaxiom
 ```
 
-External bounded JSON manifests/specs may also be passed via `--manifest FILE` (`audit-rsi-splits`) or `--input FILE` (`compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`). The output directory must be new and its parent must exist. Each command writes `inputs.json`, `results.json`, `summary.md`, then an empty `COMPLETE` marker. The marker means the artifact set was published. Rust is pinned to 1.85.1; the Cargo commands also work outside Nix with that toolchain installed.
+External bounded JSON manifests/specs may also be passed via `--manifest FILE` (`audit-rsi-splits`) or `--input FILE` (`compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`, `compare-ontoaxiom`). The output directory must be new and its parent must exist. Each command writes `inputs.json`, `results.json`, `summary.md`, then an empty `COMPLETE` marker. The marker means the artifact set was published. Rust is pinned to 1.85.1; the Cargo commands also work outside Nix with that toolchain installed.
 
 ## What is implemented
 
@@ -60,6 +61,7 @@ External bounded JSON manifests/specs may also be passed via `--manifest FILE` (
 | First-pass vs two-stage folder-rulebook filing (`compare-tagging-passes`, `#13`) | Frozen authored short-item & folder-tree comparison with held-out gold labels strictly withheld from filer and rule-author, forbidding X/Instagram scraping and paid APIs, handling unavailable models as `unsupported_model_unavailable`, reporting agreement/precision/recall/over-filing/under-filing/abstention/disagreement, exact evaluated-set-gated paired deltas, amortized rule-authoring `#3` costs (`unknown != 0`), and separate downstream held-out cohort outcomes |
 | Semantic Similarity Rating qualification (`qualify-ssr`, `#14`) | Default-off check pinning `arXiv:2510.08338v3` and `pymc-labs/semantic-similarity-rating @ 86dcd2597c7824e4fd6546b884c5500c43a4b022` (`v1.1.0`), recording the Apache-2.0/MIT license conflict and `1.0.0`/`v1.1.0` version mismatch, computing exact integer five-point PMFs (`10000` bps) with 2-reference-set averaging, verifying monotonicity, calibration, paraphrase invariance, prompt sensitivity, negation flip, and degenerate uniformity, and keeping SSR strictly non-gating and separate from independent task checkers and `#13` |
 | Rollout-calibrated mechanical task chaining (`compare-rollout-chaining`, `#15`) | Default-off (`default_off_enforced = true`, `live_rl_execution_enabled = false`) comparison of `rollout_calibrated_chaining` against `static_unfiltered_pool`, `static_difficulty_filtered_no_chain`, `uncalibrated_random_chaining` (over-chaining collapse control), and `hidden_calibration_budget_control` (hidden-probe cheating control) under strictly matched rollout, labeling, and `#3` six-dimension budgets (`unknown != 0`, definite overflow precedence), counting all atomic and composite calibration probes against the budget, verifying FIPS 180-4 task digests and transitive split quarantine, and evaluating paired held-out composite/harder transfer and atomic retention cohorts |
+| OntoAxiom cohort & functorial migration invariants (`compare-ontoaxiom`, `#16`, `#17`) | Default-off (`default_off_enforced = true`, `live_llm_execution_enabled = false`, `external_network_fetch_enabled = false`) pinned OntoAxiom (`arXiv:2512.05594`, `unverified_non_gating`) cohort import & comparison across all 5 axiom types (`subclass`, `disjoint`, `subproperty`, `domain`, `range`) comparing `schema_curated_baseline`, `auto_ontology` (`#6`), opt-in `bounded_axiom_induction`, and `unavailable_external_runtime` under FIPS 180-4 SHA-256 lineage, transitive split quarantine, `#3` 6-dim labeling/cost accounting, and Spivak et al. (`arXiv:1602.03501`) $\Delta_F \circ \Sigma_F$ functorial migration round-trip & lossy/orphan-key checks (`check_functorial_migration_invariants`, cross-linked with `OnixResearch/schema-migration-core`) |
 
 Eight unique training rows are eligible: six algebra, one code and one planning. Both policies select three records and debit six units. Input order covers one of the three eligible domains; domain balancing covers all three. This authored result demonstrates the expected coverage tradeoff. It does not establish semantic diversity, learning gains, transfer, lower actual cost or an optimal selection policy.
 
@@ -92,6 +94,7 @@ The first real comparison should hold acquisition, labeling and training budgets
 - [Research cohorts batch 2 OpenSpec change (`#6`, `#7`, `#8`, `#10`, `#11`)](openspec/changes/research-cohorts-ontology-survey-distillation-selfplay-rtj/proposal.md)
 - [External imports, folder-rulebook tagging, and SSR qualification OpenSpec change (`#9`, `#12`, `#13`, `#14`)](openspec/changes/external-imports-tagging-and-ssr-qualification/proposal.md)
 - [Rollout-calibrated mechanical task chaining OpenSpec change (`#15`)](openspec/changes/rollout-calibrated-task-chaining/proposal.md)
+- [OntoAxiom cohort and functorial migration OpenSpec change (`#16`, `#17`)](openspec/changes/ontoaxiom-cohort-and-functorial-migration/proposal.md)
 - [Executed bootstrap evidence](evidence/bootstrap/README.md)
 - [RSI split quarantine and target-cohort evidence](evidence/rsi-split-quarantine-and-target-cohorts/README.md)
 - [Retained replay under corrections evidence](evidence/retained-replay-under-corrections/README.md)
@@ -99,6 +102,7 @@ The first real comparison should hold acquisition, labeling and training budgets
 - [Research cohorts batch 2 evidence (`#6`, `#7`, `#8`, `#10`, `#11`)](evidence/research-cohorts-batch2/README.md)
 - [Final imports, tagging, and SSR qualification evidence (`#9`, `#12`, `#13`, `#14`)](evidence/final-imports-tagging-ssr/README.md)
 - [Rollout-calibrated mechanical task chaining evidence (`#15`)](evidence/rollout-calibrated-task-chaining/README.md)
+- [OntoAxiom cohort and functorial migration evidence (`#16`, `#17`)](evidence/ontoaxiom-cohort-and-functorial-migration/README.md)
 - [How the labs fit together](docs/lab-map.md)
 
 ## Validation

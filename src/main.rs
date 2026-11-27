@@ -43,6 +43,10 @@ use data_lab::marin_mochi::{
     import_marin_mochi, marin_mochi_input_json, marin_mochi_results_json,
     marin_mochi_summary_markdown, parse_marin_mochi_json,
 };
+use data_lab::ontoaxiom::{
+    compare_ontoaxiom, ontoaxiom_input_json, ontoaxiom_results_json, ontoaxiom_summary_markdown,
+    parse_ontoaxiom_json,
+};
 use data_lab::replay::{
     compare_replay_policies, parse_replay_policy_spec_json, replay_policy_results_json,
     replay_policy_spec_json, replay_policy_summary_markdown,
@@ -82,7 +86,7 @@ use data_lab::tagging_passes::{
 };
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -153,6 +157,10 @@ enum Command {
         out: PathBuf,
     },
     CompareRolloutChaining {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    CompareOntoaxiom {
         input: Option<PathBuf>,
         out: PathBuf,
     },
@@ -345,8 +353,16 @@ fn parse(args: &[String]) -> Result<Command, String> {
             )?;
             Ok(Command::CompareRolloutChaining { input, out })
         }
+        [command, rest @ ..] if command == "compare-ontoaxiom" => {
+            let (input, out) = parse_optional_input_and_out(
+                rest,
+                "--input",
+                "compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY",
+            )?;
+            Ok(Command::CompareOntoaxiom { input, out })
+        }
         _ => Err(
-            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`) or `--help`"
+            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`, `compare-ontoaxiom`) or `--help`"
                 .into(),
         ),
     }
@@ -412,6 +428,7 @@ fn main() -> ExitCode {
         Command::CompareRolloutChaining { input, out } => {
             run_compare_rollout_chaining(input.as_deref(), &out)
         }
+        Command::CompareOntoaxiom { input, out } => run_compare_ontoaxiom(input.as_deref(), &out),
     };
     match outcome {
         Ok(summary) => {
@@ -708,6 +725,19 @@ fn run_compare_rollout_chaining(input_path: Option<&Path>, out: &Path) -> Result
     let inputs = rollout_chaining_input_json(&spec);
     let results = rollout_chaining_results_json(&result);
     let summary = rollout_chaining_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_compare_ontoaxiom(input_path: Option<&Path>, out: &Path) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_ontoaxiom_json(&read_bounded_utf8(path)?)?,
+        None => fixture::ontoaxiom_comparison_v1(),
+    };
+    let result = compare_ontoaxiom(&spec)?;
+    let inputs = ontoaxiom_input_json(&spec);
+    let results = ontoaxiom_results_json(&result);
+    let summary = ontoaxiom_summary_markdown(&result);
     publish_artifacts(out, &inputs, &results, &summary)?;
     Ok(summary)
 }
@@ -1076,6 +1106,20 @@ mod tests {
             .unwrap(),
             Command::CompareRolloutChaining {
                 input: Some(PathBuf::from("rc.json")),
+                out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "compare-ontoaxiom".into(),
+                "--input".into(),
+                "oa.json".into(),
+                "--out".into(),
+                "out-dir".into()
+            ])
+            .unwrap(),
+            Command::CompareOntoaxiom {
+                input: Some(PathBuf::from("oa.json")),
                 out: PathBuf::from("out-dir")
             }
         );
