@@ -20,6 +20,11 @@ use data_lab::drifting_distillation::{
     drifting_distillation_summary_markdown, evaluate_drifting_distillation,
     parse_drifting_distillation_json,
 };
+use data_lab::egglog_augment::{
+    default_egglog_augment_spec, egglog_augment_input_json, egglog_augment_results_json,
+    egglog_augment_summary_markdown, parse_egglog_augment_json, run_egglog_augment_pipeline,
+    EgglogAugmentConfig,
+};
 use data_lab::equivalence::{
     equivalence_qualification_input_json, equivalence_qualification_results_json,
     equivalence_qualification_summary_markdown, parse_equivalence_qualification_json,
@@ -86,7 +91,7 @@ use data_lab::tagging_passes::{
 };
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -161,6 +166,11 @@ enum Command {
         out: PathBuf,
     },
     CompareOntoaxiom {
+        input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    EgglogAugmentAndParityAudit {
+        enable_experiment: bool,
         input: Option<PathBuf>,
         out: PathBuf,
     },
@@ -361,8 +371,62 @@ fn parse(args: &[String]) -> Result<Command, String> {
             )?;
             Ok(Command::CompareOntoaxiom { input, out })
         }
+        [command, rest @ ..] if command == "egglog-augment-and-parity-audit" => {
+            let usage =
+                "egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY";
+            let mut enable_experiment = false;
+            let mut input: Option<PathBuf> = None;
+            let mut out: Option<PathBuf> = None;
+            let mut i = 0;
+            while i < rest.len() {
+                let flag = rest[i].as_str();
+                if flag == "--enable-experiment" {
+                    if enable_experiment {
+                        return Err(format!("duplicate --enable-experiment; expected `{usage}`"));
+                    }
+                    enable_experiment = true;
+                    i += 1;
+                    continue;
+                }
+                let Some(val) = rest.get(i + 1) else {
+                    return Err(format!("missing value for {flag}; expected `{usage}`"));
+                };
+                if !valid_path_arg(val) {
+                    return Err(format!(
+                        "invalid path argument for {flag}; expected `{usage}`"
+                    ));
+                }
+                if flag == "--out" {
+                    if out.is_some() {
+                        return Err(format!("duplicate --out flag; expected `{usage}`"));
+                    }
+                    out = Some(PathBuf::from(val));
+                } else if flag == "--input" {
+                    if input.is_some() {
+                        return Err(format!("duplicate --input flag; expected `{usage}`"));
+                    }
+                    input = Some(PathBuf::from(val));
+                } else {
+                    return Err(format!("unexpected flag {flag}; expected `{usage}`"));
+                }
+                i += 2;
+            }
+            if !enable_experiment {
+                return Err(format!(
+                    "egglog-augment-and-parity-audit is strictly default-off; pass --enable-experiment (`{usage}`)"
+                ));
+            }
+            let Some(out_path) = out else {
+                return Err(format!("missing required --out; expected `{usage}`"));
+            };
+            Ok(Command::EgglogAugmentAndParityAudit {
+                enable_experiment,
+                input,
+                out: out_path,
+            })
+        }
         _ => Err(
-            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`, `compare-ontoaxiom`) or `--help`"
+            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`, `compare-ontoaxiom`, `egglog-augment-and-parity-audit`) or `--help`"
                 .into(),
         ),
     }
@@ -429,6 +493,11 @@ fn main() -> ExitCode {
             run_compare_rollout_chaining(input.as_deref(), &out)
         }
         Command::CompareOntoaxiom { input, out } => run_compare_ontoaxiom(input.as_deref(), &out),
+        Command::EgglogAugmentAndParityAudit {
+            enable_experiment,
+            input,
+            out,
+        } => run_egglog_augment_and_parity_audit(enable_experiment, input.as_deref(), &out),
     };
     match outcome {
         Ok(summary) => {
@@ -738,6 +807,29 @@ fn run_compare_ontoaxiom(input_path: Option<&Path>, out: &Path) -> Result<String
     let inputs = ontoaxiom_input_json(&spec);
     let results = ontoaxiom_results_json(&result);
     let summary = ontoaxiom_summary_markdown(&result);
+    publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn run_egglog_augment_and_parity_audit(
+    enable_experiment: bool,
+    input_path: Option<&Path>,
+    out: &Path,
+) -> Result<String, String> {
+    let spec = match input_path {
+        Some(path) => parse_egglog_augment_json(&read_bounded_utf8(path)?)?,
+        None => default_egglog_augment_spec(),
+    };
+    let config = EgglogAugmentConfig {
+        enabled: enable_experiment,
+        stress_seed: spec.stress_seed,
+        stress_cases: spec.stress_cases,
+        ..EgglogAugmentConfig::default()
+    };
+    let report = run_egglog_augment_pipeline(&spec, config)?;
+    let inputs = egglog_augment_input_json(&spec);
+    let results = egglog_augment_results_json(&report);
+    let summary = egglog_augment_summary_markdown(&report);
     publish_artifacts(out, &inputs, &results, &summary)?;
     Ok(summary)
 }

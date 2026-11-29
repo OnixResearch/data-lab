@@ -1,0 +1,30 @@
+{"schema":"data-lab.egglog-augment-and-parity-input.v1","scenario_id":"rsi-lab-wave-e2-z7-z8-egglog-augment-and-parity-v1","stress_seed":20261129001,"stress_cases":16,"seed_programs":[
+{"id":"seed-tariff-clamp","family":"piecewise_tariff_clamp","params":["x","rate","fee"],"body":"scaled = x * rate / 100\nadj = scaled + fee\nreturn clamp(adj, 10, 500)","public_checks":[{"args":[200,15,25],"expected":55},{"args":[50,5,2],"expected":10},{"args":[900,80,50],"expected":500}]},
+{"id":"seed-reserve-discount","family":"discount_reserve_cap","params":["base","pct","floor"],"body":"disc = base * pct / 100\nnet = base - disc\nreturn max(net, floor)","public_checks":[{"args":[400,10,100],"expected":360},{"args":[120,75,50],"expected":50},{"args":[155,7,20],"expected":145}]},
+{"id":"seed-dispatch-quota","family":"tiered_dispatch_quota","params":["units","cap","bonus"],"body":"bounded = min(units, cap)\ntotal = (bounded + bonus) * 3 - bonus\nreturn max(total, 0)","public_checks":[{"args":[40,25,5],"expected":85},{"args":[12,30,4],"expected":44},{"args":[100,10,0],"expected":30}]},
+{"id":"seed-loop-ledger","family":"looped_batch_ledger","params":["n","rate"],"body":"acc = 0\nfor i in 0..n {\n    step = clamp(i * rate / 10, 0, 50)\n    acc = acc + step\n}\nreturn acc","public_checks":[{"args":[5,20],"expected":20},{"args":[4,15],"expected":8},{"args":[6,120],"expected":170}]}
+],"parity_hygiene":{"cohort_id":"wave-z7-z8-odd-parity-lockbox-hygiene-v1","records":[
+{"id":"dev-01","family":"iterative_decay_reserve","policy_id":"pol-dev-01","split":"dev_even","tuple_values":[10,4,200,10],"declared_content_sha256":"2056962b32d6a99a8887abaa75028b564a5ce24227ad9ba5ac23cb3b6b244baf"},
+{"id":"dev-02","family":"iterative_decay_reserve","policy_id":"pol-dev-02","split":"dev_even","tuple_values":[12,6,220,10],"declared_content_sha256":"03f399d66b44cdd82b1e48aebed3edfd52b66032b345f592090c1cbfdc2fca9a"},
+{"id":"dev-03","family":"piecewise_tariff_clamp","policy_id":"pol-dev-03","split":"dev_even","tuple_values":[14,8,240,12],"declared_content_sha256":"cbc089388d74d5464a7bb390a333e1024c91a5f354dc6f6592a37ef5b74e585b"},
+{"id":"dev-04","family":"piecewise_tariff_clamp","policy_id":"pol-dev-04","split":"dev_even","tuple_values":[16,4,260,14],"declared_content_sha256":"457befa28b1d06fedcdb1efcf23ccc222f15056b3b128d1710d5ca1f35d02d9b"},
+{"id":"dev-05","family":"looped_batch_ledger","policy_id":"pol-dev-05","split":"dev_even","tuple_values":[18,6,280,16],"declared_content_sha256":"c79814867c2958dd263e81bfc7b53c41e1480db1fa8a9136ac207cdab4736f98"},
+{"id":"dev-06","family":"looped_batch_ledger","policy_id":"pol-dev-06","split":"dev_even","tuple_values":[20,8,300,18],"declared_content_sha256":"1aa42869e169ba65a6b691e683c6e6d9bed713c9445605b6819f7cecd778f6f4"},
+{"id":"dev-07","family":"tiered_dispatch_quota","policy_id":"pol-dev-07","split":"dev_even","tuple_values":[22,10,320,20],"declared_content_sha256":"76c2cc02b67c8510db6813aa340c85bb1170ebe45770bf6b4bb6a44bf91f3e46"},
+{"id":"dev-08","family":"tiered_dispatch_quota","policy_id":"pol-dev-08","split":"dev_even","tuple_values":[24,12,340,22],"declared_content_sha256":"ffc042b8be98b705924e0a36c77124b2a935de4d1db075bf4416cbeb471848a8"},
+{"id":"ood-01","family":"iterative_decay_reserve","policy_id":"pol-ood-01","split":"ood_eval_odd","tuple_values":[11,4,200,10],"declared_content_sha256":"0fb993ff87ae3d89cf3aa77aa6c6a49ae475693ba5246ad16d292923b14b8966"},
+{"id":"ood-02","family":"iterative_decay_reserve","policy_id":"pol-ood-02","split":"ood_eval_odd","tuple_values":[13,6,220,10],"declared_content_sha256":"25b9e119f89e36967c9a39316bf0d75f25a07282d79b0b11e86eb26e937b8112"},
+{"id":"ood-03","family":"piecewise_tariff_clamp","policy_id":"pol-ood-03","split":"ood_eval_odd","tuple_values":[15,8,240,12],"declared_content_sha256":"6c0b85ada3286176e4978c4a004087f5d53bf3a20b8d4f4701e75e805e94b727"},
+{"id":"ood-04","family":"piecewise_tariff_clamp","policy_id":"pol-ood-04","split":"ood_eval_odd","tuple_values":[17,4,260,14],"declared_content_sha256":"ed1797a89d6b10861f239fd93882fd820824ead19a3a0b9167a5b9c8aa523490"},
+{"id":"ood-05","family":"looped_batch_ledger","policy_id":"pol-ood-05","split":"ood_eval_odd","tuple_values":[19,6,280,16],"declared_content_sha256":"afbc4e46bbdf953ebf3ffcb7f34e9c299bebacf1371d49f0fbf1bdabe30c1b18"},
+{"id":"ood-06","family":"looped_batch_ledger","policy_id":"pol-ood-06","split":"ood_eval_odd","tuple_values":[21,8,300,18],"declared_content_sha256":"dfecfbb350efd44d4b640aeed24b22bae77110731f9007affec6df55be5776da"},
+{"id":"ood-07","family":"tiered_dispatch_quota","policy_id":"pol-ood-07","split":"ood_eval_odd","tuple_values":[23,10,320,20],"declared_content_sha256":"a35ff5598584107ba93acae4ee5f8cd244840fd5cf20062276e0edf5475fc74d"},
+{"id":"ood-08","family":"tiered_dispatch_quota","policy_id":"pol-ood-08","split":"ood_eval_odd","tuple_values":[25,12,340,22],"declared_content_sha256":"78185b65056bce9724ffc71c290cfd745e799cfbd4409cf381907ca66c30b20a"}
+],"few_shot_exemplar_tuples":[[8,2,180,10],[6,4,160,12]],"baseline_arms":[
+{"name":"solo_no_comm","kind":"solo_no_comm","few_shot_examples":0,"examples_disjoint_from_eval":true,"wire_budget_bytes":0,"token_budget":0},
+{"name":"placebo_anchors","kind":"placebo","few_shot_examples":0,"examples_disjoint_from_eval":true,"wire_budget_bytes":256,"token_budget":0},
+{"name":"text_zeroshot_32tok","kind":"zero_shot_text","few_shot_examples":0,"examples_disjoint_from_eval":true,"wire_budget_bytes":128,"token_budget":32},
+{"name":"text_fewshot_structured_32tok","kind":"structured_few_shot_text","few_shot_examples":2,"examples_disjoint_from_eval":true,"wire_budget_bytes":128,"token_budget":32},
+{"name":"latent_relay_256b","kind":"candidate_latent","few_shot_examples":0,"examples_disjoint_from_eval":true,"wire_budget_bytes":256,"token_budget":0},
+{"name":"latent_cf_swap","kind":"counterfactual_swap","few_shot_examples":0,"examples_disjoint_from_eval":true,"wire_budget_bytes":256,"token_budget":0}
+]}}

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub mod cohorts;
 pub mod cost_accounting;
 pub mod drifting_distillation;
+pub mod egglog_augment;
 pub mod equivalence;
 pub mod fixture;
 pub mod fixture_batch2;

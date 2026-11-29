@@ -1,0 +1,88 @@
+{
+  "schema": "data-lab.egglog-augment-and-parity-hygiene-evidence.v1",
+  "change_id": "egglog-augment-and-parity-hygiene",
+  "scope": "Strictly default-off (--enable-experiment) pure-Rust CPU Egglog M=3 equivalent-program semantic augmentation pipeline (Datalog-guarded e-graph + precedence-aware natural-syntax pretty-printer, 0 GPU / 0 teacher calls) and Wave Z7/Z8 structural parity-split OOD disjointness + fair few-shot baseline hygiene validator. Pure deterministic dependency-free Rust core (unsafe_code = forbid).",
+  "pinned_references": {
+    "rsi_lab_repo": "https://github.com/OnixResearch/rsi-lab",
+    "wave_e2_vault_note": "docs/vault/40-wave-e1-e2-live-egglog-formal-equiv-and-skill-compression.adoc",
+    "wave_z7_vault_note": "docs/vault/36-wave-z7-blind-multihop-latent-lockbox-and-fewshot-text.adoc",
+    "wave_z8_vault_note": "docs/vault/38-wave-z8-nonlinear-latent-ood-and-beyond-text.adoc"
+  },
+  "default_off_enforced": true,
+  "gpu_calls": 0,
+  "teacher_calls": 0,
+  "optimizer_updates": 0,
+  "source_revision": null,
+  "source_revision_status": "Generated before commit; exact source, tests, build inputs and output artifacts are bound by SHA-256.",
+  "source_sha256": {
+    "Cargo.toml": "a0f02d354e5a3eb4907e0ae73e536fb129b7076bc60c46f81901a2c586cbde65",
+    "Cargo.lock": "c5fcaae94861d220490ffa2fbac2395977fa4e9de154e21d0e644211c290813f",
+    "rust-toolchain.toml": "b323b19900e4b811af0a8facce5ec11249ed135ae5a46ff5c0be90067521e11f",
+    "flake.nix": "d429bd37a0543de32ae90fd32fb646d02beb15729c2a8512375eb698d3f933d4",
+    "flake.lock": "c545c139b85b410770113109201ea6cba0481d0b931feaeaca485d9cd6515907",
+    "src/lib.rs": "0633a31353336f7a7274e47d955e6805c6252f097761d2ecf723dc1f1f26c679",
+    "src/json.rs": "4a967f3b86908def0b3197c8a99fd98fe98f146aa94e7a05b5df57b62cf0cd39",
+    "src/sha256.rs": "8ad42af43a0fc34a171bf33f7e740782784b7efef763bd4763be9fe9413fc8f2",
+    "src/egglog_augment.rs": "49a236660c8fcacecc6ced6f3065270b99ace88899ffd8426c61feb0066848d7",
+    "src/main.rs": "fc44bfbbe75003faae4ee1805334703d55d38151e15c1d5f119f5a291988a6ae",
+    "tests/cli.rs": "d26d3b8da90ff68d9cef31e5967e3659038809bb74f20f46524b500c49f1fe3a",
+    "tests/egglog_augment.rs": "4b29854e851995d40d81371802c6d3540b9288f3a7fac56fb34d35d5ddbe57ce"
+  },
+  "artifact_sha256": {
+    "egglog-augment-and-parity-audit/inputs.json": "da14556cdd0db214871ed0526deb5785e6bf3f6f79890b2236f4129e83b64ac9",
+    "egglog-augment-and-parity-audit/results.json": "ded5e76d1386e4e4259e5c8cfb1086375f872abd20c7799e4750a4e21424744a",
+    "egglog-augment-and-parity-audit/summary.md": "404ab055bdfdee7b2fae2885f79ba5b931c15d19034fb1f0ac96df53e3afeb5c",
+    "egglog-augment-and-parity-audit/COMPLETE": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "tool_versions": {
+    "rustc": "rustc 1.85.1 (4eb161250 2025-03-15)",
+    "cargo": "cargo 1.85.1 (d73d2caf9 2024-12-31)",
+    "clippy": "clippy 0.1.85 (4eb161250e 2025-03-15)"
+  },
+  "tests_passed": 93,
+  "tests_failed": 0,
+  "checks": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "-j",
+        "4",
+        "--all-targets",
+        "--offline",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "-j",
+        "4",
+        "--offline",
+        "--locked"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "repeatability": {
+    "runs_per_command": 2,
+    "commands_verified_byte_identical": [
+      "egglog-augment-and-parity-audit"
+    ]
+  }
+}

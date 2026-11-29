@@ -196,3 +196,76 @@ fn rsi_split_audit_and_target_cohort_cli_repeat_and_accept_external_json() {
         assert!(!bad_out.exists());
     }
 }
+
+#[test]
+fn egglog_augment_cli_is_default_off_repeatable_and_roundtrips_external_input() {
+    let temp = Temp::new();
+
+    // Must fail closed without --enable-experiment and create no output directory.
+    let disabled_out = temp.0.join("disabled");
+    let disabled = Command::new(env!("CARGO_BIN_EXE_data-lab"))
+        .args(["egglog-augment-and-parity-audit", "--out"])
+        .arg(&disabled_out)
+        .output()
+        .unwrap();
+    assert_eq!(disabled.status.code(), Some(2));
+    assert!(!disabled_out.exists());
+
+    // Two enabled runs must be byte-identical.
+    let first = temp.0.join("egglog-1");
+    let second = temp.0.join("egglog-2");
+    for path in [&first, &second] {
+        let result = Command::new(env!("CARGO_BIN_EXE_data-lab"))
+            .args([
+                "egglog-augment-and-parity-audit",
+                "--enable-experiment",
+                "--out",
+            ])
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "egglog-augment-and-parity-audit failed: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    for name in ["inputs.json", "results.json", "summary.md", "COMPLETE"] {
+        let bytes1 = fs::read(first.join(name)).unwrap();
+        let bytes2 = fs::read(second.join(name)).unwrap();
+        assert_eq!(
+            bytes1, bytes2,
+            "egglog artifact {name} was not byte-identical"
+        );
+        let text = String::from_utf8_lossy(&bytes1);
+        for forbidden in ["/home/", "/Users/", "/root/", "/nix/store/", "192.168."] {
+            assert!(!text.contains(forbidden), "{name} leaked {forbidden}");
+        }
+    }
+    assert_eq!(fs::metadata(first.join("COMPLETE")).unwrap().len(), 0);
+
+    // Round-trip via --input.
+    let from_file = temp.0.join("egglog-from-file");
+    let rt = Command::new(env!("CARGO_BIN_EXE_data-lab"))
+        .args([
+            "egglog-augment-and-parity-audit",
+            "--enable-experiment",
+            "--input",
+        ])
+        .arg(first.join("inputs.json"))
+        .arg("--out")
+        .arg(&from_file)
+        .output()
+        .unwrap();
+    assert!(
+        rt.status.success(),
+        "round-trip failed: {}",
+        String::from_utf8_lossy(&rt.stderr)
+    );
+    for name in ["inputs.json", "results.json", "summary.md", "COMPLETE"] {
+        assert_eq!(
+            fs::read(first.join(name)).unwrap(),
+            fs::read(from_file.join(name)).unwrap()
+        );
+    }
+}
