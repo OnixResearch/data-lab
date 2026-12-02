@@ -48,6 +48,12 @@ use data_lab::marin_mochi::{
     import_marin_mochi, marin_mochi_input_json, marin_mochi_results_json,
     marin_mochi_summary_markdown, parse_marin_mochi_json,
 };
+use data_lab::noble_ssa_nwsp::{
+    audit_noble_ssa_nwsp, default_noble_ssa_nwsp_spec, ingest_dataset_text,
+    noble_ssa_nwsp_curation_manifest_json, noble_ssa_nwsp_input_json, noble_ssa_nwsp_results_json,
+    noble_ssa_nwsp_summary_markdown, parse_noble_ssa_nwsp_spec_json, DatasetSplit,
+    NobleSsaNwspSpec, MAX_CORPUS_BYTES,
+};
 use data_lab::ontoaxiom::{
     compare_ontoaxiom, ontoaxiom_input_json, ontoaxiom_results_json, ontoaxiom_summary_markdown,
     parse_ontoaxiom_json,
@@ -91,7 +97,7 @@ use data_lab::tagging_passes::{
 };
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY\n  data-lab curate-noble-ssa-nwsp [--input FILE | [--dev FILE]... [--eval FILE]... [--anchor FILE]... [--lockbox FILE]...] [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -172,6 +178,12 @@ enum Command {
     EgglogAugmentAndParityAudit {
         enable_experiment: bool,
         input: Option<PathBuf>,
+        out: PathBuf,
+    },
+    CurateNobleSsaNwsp {
+        input: Option<PathBuf>,
+        split_files: Vec<(DatasetSplit, PathBuf)>,
+        corpus_id: Option<String>,
         out: PathBuf,
     },
 }
@@ -425,8 +437,67 @@ fn parse(args: &[String]) -> Result<Command, String> {
                 out: out_path,
             })
         }
+        [command, rest @ ..] if command == "curate-noble-ssa-nwsp" => {
+            let usage = "curate-noble-ssa-nwsp [--input FILE | [--dev FILE]... [--eval FILE]... [--anchor FILE]... [--lockbox FILE]...] [--corpus-id ID] --out NEW_DIRECTORY";
+            let mut input: Option<PathBuf> = None;
+            let mut split_files: Vec<(DatasetSplit, PathBuf)> = Vec::new();
+            let mut corpus_id: Option<String> = None;
+            let mut out: Option<PathBuf> = None;
+            let mut i = 0;
+            while i < rest.len() {
+                let flag = rest[i].as_str();
+                let Some(val) = rest.get(i + 1) else {
+                    return Err(format!("missing value for {flag}; expected `{usage}`"));
+                };
+                if !valid_path_arg(val) {
+                    return Err(format!(
+                        "invalid argument for {flag}; expected `{usage}`"
+                    ));
+                }
+                match flag {
+                    "--out" => {
+                        if out.is_some() {
+                            return Err(format!("duplicate --out flag; expected `{usage}`"));
+                        }
+                        out = Some(PathBuf::from(val));
+                    }
+                    "--input" => {
+                        if input.is_some() {
+                            return Err(format!("duplicate --input flag; expected `{usage}`"));
+                        }
+                        input = Some(PathBuf::from(val));
+                    }
+                    "--corpus-id" => {
+                        if corpus_id.is_some() {
+                            return Err(format!("duplicate --corpus-id flag; expected `{usage}`"));
+                        }
+                        corpus_id = Some(val.clone());
+                    }
+                    "--dev" => split_files.push((DatasetSplit::Dev, PathBuf::from(val))),
+                    "--eval" => split_files.push((DatasetSplit::Eval, PathBuf::from(val))),
+                    "--anchor" => split_files.push((DatasetSplit::Anchor, PathBuf::from(val))),
+                    "--lockbox" => split_files.push((DatasetSplit::Lockbox, PathBuf::from(val))),
+                    _ => return Err(format!("unexpected flag {flag}; expected `{usage}`")),
+                }
+                i += 2;
+            }
+            if input.is_some() && !split_files.is_empty() {
+                return Err(format!(
+                    "--input cannot be combined with --dev/--eval/--anchor/--lockbox; expected `{usage}`"
+                ));
+            }
+            let Some(out_path) = out else {
+                return Err(format!("missing required --out; expected `{usage}`"));
+            };
+            Ok(Command::CurateNobleSsaNwsp {
+                input,
+                split_files,
+                corpus_id,
+                out: out_path,
+            })
+        }
         _ => Err(
-            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`, `compare-ontoaxiom`, `egglog-augment-and-parity-audit`) or `--help`"
+            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`, `compare-ontoaxiom`, `egglog-augment-and-parity-audit`, `curate-noble-ssa-nwsp`) or `--help`"
                 .into(),
         ),
     }
@@ -498,6 +569,12 @@ fn main() -> ExitCode {
             input,
             out,
         } => run_egglog_augment_and_parity_audit(enable_experiment, input.as_deref(), &out),
+        Command::CurateNobleSsaNwsp {
+            input,
+            split_files,
+            corpus_id,
+            out,
+        } => run_curate_noble_ssa_nwsp(input.as_deref(), &split_files, corpus_id.as_deref(), &out),
     };
     match outcome {
         Ok(summary) => {
@@ -831,6 +908,143 @@ fn run_egglog_augment_and_parity_audit(
     let results = egglog_augment_results_json(&report);
     let summary = egglog_augment_summary_markdown(&report);
     publish_artifacts(out, &inputs, &results, &summary)?;
+    Ok(summary)
+}
+
+fn read_bounded_corpus_utf8(path: &Path) -> Result<String, String> {
+    let meta = fs::metadata(path)
+        .map_err(|e| format!("cannot inspect corpus file {}: {e}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!(
+            "corpus path {} is not a regular file",
+            path.display()
+        ));
+    }
+    if meta.len() > MAX_CORPUS_BYTES as u64 {
+        return Err(format!(
+            "corpus file {} exceeds maximum bounded size of {MAX_CORPUS_BYTES} bytes",
+            path.display()
+        ));
+    }
+    fs::read_to_string(path).map_err(|e| format!("cannot read corpus file {}: {e}", path.display()))
+}
+
+fn sanitize_source_label(path: &Path) -> String {
+    path.file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("dataset.jsonl")
+        .to_string()
+}
+
+fn publish_curation_artifacts(
+    path: &Path,
+    inputs: &str,
+    results: &str,
+    manifest: &str,
+    summary: &str,
+    emit_complete: bool,
+) -> Result<(), String> {
+    fs::create_dir(path)
+        .map_err(|e| format!("cannot create new output directory {}: {e}", path.display()))?;
+    for (name, content) in [
+        ("inputs.json", inputs),
+        ("results.json", results),
+        ("curation_manifest.json", manifest),
+        ("summary.md", summary),
+    ] {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path.join(name))
+            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
+        file.write_all(content.as_bytes())
+            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
+    }
+    if emit_complete {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path.join("COMPLETE"))
+            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn run_curate_noble_ssa_nwsp(
+    input_path: Option<&Path>,
+    split_files: &[(DatasetSplit, PathBuf)],
+    corpus_id: Option<&str>,
+    out: &Path,
+) -> Result<String, String> {
+    let spec = if let Some(path) = input_path {
+        let mut parsed = parse_noble_ssa_nwsp_spec_json(&read_bounded_corpus_utf8(path)?)?;
+        if let Some(cid) = corpus_id {
+            parsed.corpus_id = cid.to_string();
+        }
+        parsed
+    } else if !split_files.is_empty() {
+        let mut sources = Vec::with_capacity(split_files.len());
+        let mut records = Vec::new();
+        for (split, file_path) in split_files {
+            let label = sanitize_source_label(file_path);
+            let raw = read_bounded_corpus_utf8(file_path)?;
+            let (digest, mut recs) = ingest_dataset_text(&label, *split, &raw)?;
+            sources.push(digest);
+            records.append(&mut recs);
+        }
+        NobleSsaNwspSpec {
+            corpus_id: corpus_id.unwrap_or("noble-ssa-nwsp1-curated").to_string(),
+            sources,
+            records,
+        }
+    } else {
+        let mut spec = default_noble_ssa_nwsp_spec();
+        if let Some(cid) = corpus_id {
+            spec.corpus_id = cid.to_string();
+        }
+        spec
+    };
+
+    let report = audit_noble_ssa_nwsp(&spec)?;
+    let inputs = noble_ssa_nwsp_input_json(&spec);
+    let results = noble_ssa_nwsp_results_json(&report);
+    let manifest = noble_ssa_nwsp_curation_manifest_json(&report);
+    let summary = noble_ssa_nwsp_summary_markdown(&report);
+    publish_curation_artifacts(out, &inputs, &results, &manifest, &summary, report.passed)?;
+
+    if !report.passed {
+        let mut details = Vec::new();
+        for v in report.overlap_violations.iter().take(10) {
+            details.push(format!(
+                "OVERLAP[{}] key={} ({}:{} <-> {}:{})",
+                v.channel,
+                v.key,
+                v.left_split.name(),
+                v.left_record_id,
+                v.right_split.name(),
+                v.right_record_id
+            ));
+        }
+        for v in report.nwsp_violations.iter().take(10) {
+            details.push(format!(
+                "NWSP[{}] {}:{} turn={} ({} B) {}",
+                v.error_code,
+                v.split.name(),
+                v.record_id,
+                v.turn_index,
+                v.byte_len,
+                v.detail
+            ));
+        }
+        return Err(format!(
+            "FAIL_CLOSED: {} cross-split overlap violation(s), {} NWSP-1 hygiene violation(s): {}",
+            report.overlap_violations.len(),
+            report.nwsp_violations.len(),
+            details.join("; ")
+        ));
+    }
+
     Ok(summary)
 }
 
