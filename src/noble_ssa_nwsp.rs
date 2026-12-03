@@ -490,7 +490,7 @@ pub fn extract_noble_ssa_blocks(text: &str) -> Vec<String> {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum FlexJson {
+pub(crate) enum FlexJson {
     Null,
     Bool(bool),
     Int(i64),
@@ -501,35 +501,35 @@ enum FlexJson {
 }
 
 impl FlexJson {
-    fn as_obj(&self) -> Option<&BTreeMap<String, FlexJson>> {
+    pub(crate) fn as_obj(&self) -> Option<&BTreeMap<String, FlexJson>> {
         match self {
             Self::Object(m) => Some(m),
             _ => None,
         }
     }
 
-    fn as_str(&self) -> Option<&str> {
+    pub(crate) fn as_str(&self) -> Option<&str> {
         match self {
             Self::String(s) => Some(s.as_str()),
             _ => None,
         }
     }
 
-    fn as_array(&self) -> Option<&[FlexJson]> {
+    pub(crate) fn as_array(&self) -> Option<&[FlexJson]> {
         match self {
             Self::Array(v) => Some(v.as_slice()),
             _ => None,
         }
     }
 
-    fn as_bool(&self) -> Option<bool> {
+    pub(crate) fn as_bool(&self) -> Option<bool> {
         match self {
             Self::Bool(b) => Some(*b),
             _ => None,
         }
     }
 
-    fn as_i64(&self) -> Option<i64> {
+    pub(crate) fn as_i64(&self) -> Option<i64> {
         match self {
             Self::Int(n) => Some(*n),
             _ => None,
@@ -537,11 +537,41 @@ impl FlexJson {
     }
 }
 
+pub(crate) fn parse_flex_json_bounded(
+    input: &str,
+    max_bytes: usize,
+    max_nodes: usize,
+) -> Result<FlexJson, String> {
+    if input.len() > max_bytes {
+        return Err(format!(
+            "JSON input exceeds maximum bounded size ({max_bytes} bytes)"
+        ));
+    }
+    let mut parser = FlexParser {
+        input,
+        bytes: input.as_bytes(),
+        pos: 0,
+        nodes: 0,
+        max_nodes,
+    };
+    parser.skip_ws();
+    let val = parser.parse_value(0)?;
+    parser.skip_ws();
+    if parser.pos != parser.bytes.len() {
+        return Err(format!(
+            "unexpected trailing token at byte offset {}",
+            parser.pos
+        ));
+    }
+    Ok(val)
+}
+
 struct FlexParser<'a> {
     input: &'a str,
     bytes: &'a [u8],
     pos: usize,
     nodes: usize,
+    max_nodes: usize,
 }
 
 impl<'a> FlexParser<'a> {
@@ -556,6 +586,7 @@ impl<'a> FlexParser<'a> {
             bytes: input.as_bytes(),
             pos: 0,
             nodes: 0,
+            max_nodes: MAX_RECORD_JSON_NODES,
         };
         parser.skip_ws();
         let val = parser.parse_value(0)?;
@@ -585,9 +616,10 @@ impl<'a> FlexParser<'a> {
 
     fn bump_node(&mut self) -> Result<(), String> {
         self.nodes += 1;
-        if self.nodes > MAX_RECORD_JSON_NODES {
+        if self.nodes > self.max_nodes {
             return Err(format!(
-                "JSON record exceeds node limit ({MAX_RECORD_JSON_NODES})"
+                "JSON record exceeds node limit ({})",
+                self.max_nodes
             ));
         }
         Ok(())
@@ -2138,7 +2170,7 @@ fn try_ingest_manifest_object(
     Ok(None)
 }
 
-fn obj_fingerprint_seed(obj: &BTreeMap<String, FlexJson>) -> String {
+pub(crate) fn obj_fingerprint_seed(obj: &BTreeMap<String, FlexJson>) -> String {
     let mut out = String::new();
     for (k, v) in obj {
         let _ = write!(out, "{k}=");
@@ -2677,6 +2709,7 @@ pub fn parse_noble_ssa_nwsp_spec_json(input: &str) -> Result<NobleSsaNwspSpec, S
         bytes: input.as_bytes(),
         pos: 0,
         nodes: 0,
+        max_nodes: MAX_RECORD_JSON_NODES,
     };
     parser.skip_ws();
     let val = parser.parse_value(0)?;

@@ -48,6 +48,12 @@ use data_lab::marin_mochi::{
     import_marin_mochi, marin_mochi_input_json, marin_mochi_results_json,
     marin_mochi_summary_markdown, parse_marin_mochi_json,
 };
+use data_lab::multigen_lineage::{
+    audit_multigen_lineage, default_multigen_lineage_spec, ingest_lineage_dataset_text,
+    multigen_lineage_input_json, multigen_lineage_manifest_json, multigen_lineage_results_json,
+    multigen_lineage_summary_markdown, parse_multigen_lineage_spec_json, AuditVerdict,
+    GenerationId, LineageAuditPolicy, LineageSplitKind, MultigenLineageSpec,
+};
 use data_lab::noble_ssa_nwsp::{
     audit_noble_ssa_nwsp, default_noble_ssa_nwsp_spec, ingest_dataset_text,
     noble_ssa_nwsp_curation_manifest_json, noble_ssa_nwsp_input_json, noble_ssa_nwsp_results_json,
@@ -97,7 +103,7 @@ use data_lab::tagging_passes::{
 };
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY\n  data-lab curate-noble-ssa-nwsp [--input FILE | [--dev FILE]... [--eval FILE]... [--anchor FILE]... [--lockbox FILE]...] [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY\n  data-lab curate-noble-ssa-nwsp [--input FILE | [--dev FILE]... [--eval FILE]... [--anchor FILE]... [--lockbox FILE]...] [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab audit-multigen-lineage [--input FILE | [--gen G1=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -184,6 +190,13 @@ enum Command {
         input: Option<PathBuf>,
         split_files: Vec<(DatasetSplit, PathBuf)>,
         corpus_id: Option<String>,
+        out: PathBuf,
+    },
+    AuditMultigenLineage {
+        input: Option<PathBuf>,
+        split_files: Vec<(LineageSplitKind, PathBuf)>,
+        corpus_id: Option<String>,
+        policy_override: Option<LineageAuditPolicy>,
         out: PathBuf,
     },
 }
@@ -496,8 +509,137 @@ fn parse(args: &[String]) -> Result<Command, String> {
                 out: out_path,
             })
         }
+        [command, rest @ ..] if command == "audit-multigen-lineage" => {
+            let usage = "audit-multigen-lineage [--input FILE | [--gen G1=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY";
+            let mut input: Option<PathBuf> = None;
+            let mut split_files: Vec<(LineageSplitKind, PathBuf)> = Vec::new();
+            let mut corpus_id: Option<String> = None;
+            let mut out: Option<PathBuf> = None;
+            let mut policy = LineageAuditPolicy::default_strict();
+            let mut policy_modified = false;
+            let mut i = 0;
+            while i < rest.len() {
+                let flag = rest[i].as_str();
+                match flag {
+                    "--require-teacher-calls" => {
+                        policy.require_explicit_teacher_calls = true;
+                        policy_modified = true;
+                        i += 1;
+                        continue;
+                    }
+                    "--strict-family-balance" => {
+                        policy.fail_on_family_imbalance = true;
+                        policy_modified = true;
+                        i += 1;
+                        continue;
+                    }
+                    "--strict-within-gen-dups" => {
+                        policy.fail_on_within_generation_duplicates = true;
+                        policy_modified = true;
+                        i += 1;
+                        continue;
+                    }
+                    "--forbid-heldout-family-overlap" => {
+                        policy.forbid_held_out_family_overlap = true;
+                        policy_modified = true;
+                        i += 1;
+                        continue;
+                    }
+                    "--allow-cross-gen-overlap" => {
+                        policy.fail_on_cross_generation_overlap = false;
+                        policy_modified = true;
+                        i += 1;
+                        continue;
+                    }
+                    _ => {}
+                }
+                let Some(val) = rest.get(i + 1) else {
+                    return Err(format!("missing value for {flag}; expected `{usage}`"));
+                };
+                if !valid_path_arg(val) {
+                    return Err(format!(
+                        "invalid argument for {flag}; expected `{usage}`"
+                    ));
+                }
+                match flag {
+                    "--out" => {
+                        if out.is_some() {
+                            return Err(format!("duplicate --out flag; expected `{usage}`"));
+                        }
+                        out = Some(PathBuf::from(val));
+                    }
+                    "--input" => {
+                        if input.is_some() {
+                            return Err(format!("duplicate --input flag; expected `{usage}`"));
+                        }
+                        input = Some(PathBuf::from(val));
+                    }
+                    "--corpus-id" => {
+                        if corpus_id.is_some() {
+                            return Err(format!("duplicate --corpus-id flag; expected `{usage}`"));
+                        }
+                        corpus_id = Some(val.clone());
+                    }
+                    "--max-family-share-bps" => {
+                        let bps = val.parse::<u32>().map_err(|_| {
+                            format!("invalid --max-family-share-bps {val:?}; expected 1..=10000")
+                        })?;
+                        policy.max_family_share_bps = bps;
+                        policy_modified = true;
+                    }
+                    "--gen" => {
+                        let Some((gen_str, path_str)) = val.split_once('=') else {
+                            return Err(format!(
+                                "invalid --gen argument {val:?}; expected `G<N>=FILE` (e.g. `--gen G1=g1.jsonl`)"
+                            ));
+                        };
+                        if !valid_path_arg(path_str) {
+                            return Err(format!(
+                                "invalid path in --gen {val:?}; expected `G<N>=FILE`"
+                            ));
+                        }
+                        let gen_id = GenerationId::parse(gen_str)?;
+                        split_files.push((
+                            LineageSplitKind::MinedGeneration(gen_id),
+                            PathBuf::from(path_str),
+                        ));
+                    }
+                    "--dev-guard" => {
+                        split_files.push((LineageSplitKind::DevGuard, PathBuf::from(val)));
+                    }
+                    "--eval-confirm" => {
+                        split_files.push((LineageSplitKind::EvalConfirm, PathBuf::from(val)));
+                    }
+                    "--lockbox" => {
+                        split_files.push((LineageSplitKind::Lockbox, PathBuf::from(val)));
+                    }
+                    _ => return Err(format!("unexpected flag {flag}; expected `{usage}`")),
+                }
+                i += 2;
+            }
+            if input.is_some() && !split_files.is_empty() {
+                return Err(format!(
+                    "--input cannot be combined with --gen/--dev-guard/--eval-confirm/--lockbox; expected `{usage}`"
+                ));
+            }
+            let validated_policy = policy.validate()?;
+            let Some(out_path) = out else {
+                return Err(format!("missing required --out; expected `{usage}`"));
+            };
+            Ok(Command::AuditMultigenLineage {
+                input,
+                split_files,
+                corpus_id,
+                policy_override: if policy_modified {
+                    Some(validated_policy)
+                } else {
+                    None
+                },
+                out: out_path,
+            })
+        }
         _ => Err(
-            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`, `compare-ontoaxiom`, `egglog-augment-and-parity-audit`, `curate-noble-ssa-nwsp`) or `--help`"
+            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`, `compare-ontoaxiom`, `egglog-augment-and-parity-audit`, `curate-noble-ssa-nwsp`, `audit-multigen-lineage`) or `--help`"
                 .into(),
         ),
     }
@@ -575,6 +717,19 @@ fn main() -> ExitCode {
             corpus_id,
             out,
         } => run_curate_noble_ssa_nwsp(input.as_deref(), &split_files, corpus_id.as_deref(), &out),
+        Command::AuditMultigenLineage {
+            input,
+            split_files,
+            corpus_id,
+            policy_override,
+            out,
+        } => run_audit_multigen_lineage(
+            input.as_deref(),
+            &split_files,
+            corpus_id.as_deref(),
+            policy_override,
+            &out,
+        ),
     };
     match outcome {
         Ok(summary) => {
@@ -1048,6 +1203,156 @@ fn run_curate_noble_ssa_nwsp(
     Ok(summary)
 }
 
+fn publish_lineage_artifacts(
+    path: &Path,
+    inputs: &str,
+    results: &str,
+    manifest: &str,
+    summary: &str,
+    emit_complete: bool,
+) -> Result<(), String> {
+    fs::create_dir(path)
+        .map_err(|e| format!("cannot create new output directory {}: {e}", path.display()))?;
+    for (name, content) in [
+        ("inputs.json", inputs),
+        ("results.json", results),
+        ("lineage_manifest.json", manifest),
+        ("summary.md", summary),
+    ] {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path.join(name))
+            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
+        file.write_all(content.as_bytes())
+            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
+    }
+    if emit_complete {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path.join("COMPLETE"))
+            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn run_audit_multigen_lineage(
+    input_path: Option<&Path>,
+    split_files: &[(LineageSplitKind, PathBuf)],
+    corpus_id: Option<&str>,
+    policy_override: Option<LineageAuditPolicy>,
+    out: &Path,
+) -> Result<String, String> {
+    let mut spec = if let Some(path) = input_path {
+        parse_multigen_lineage_spec_json(&read_bounded_corpus_utf8(path)?)?
+    } else if !split_files.is_empty() {
+        let mut sources = Vec::with_capacity(split_files.len());
+        let mut records = Vec::new();
+        for (split, file_path) in split_files {
+            let label = sanitize_source_label(file_path);
+            let raw = read_bounded_corpus_utf8(file_path)?;
+            let (digest, mut recs) = ingest_lineage_dataset_text(&label, *split, &raw)?;
+            sources.push(digest);
+            records.append(&mut recs);
+        }
+        MultigenLineageSpec {
+            corpus_id: "multigen-self-rsi-curated".to_string(),
+            policy: LineageAuditPolicy::default_strict(),
+            sources,
+            records,
+        }
+    } else {
+        default_multigen_lineage_spec()?
+    };
+
+    if let Some(cid) = corpus_id {
+        spec.corpus_id = cid.to_string();
+    }
+    if let Some(pol) = policy_override {
+        spec.policy = pol;
+    }
+
+    let report = audit_multigen_lineage(&spec)?;
+    let inputs = multigen_lineage_input_json(&spec);
+    let results = multigen_lineage_results_json(&report);
+    let manifest = multigen_lineage_manifest_json(&report);
+    let summary = multigen_lineage_summary_markdown(&report);
+    publish_lineage_artifacts(out, &inputs, &results, &manifest, &summary, report.passed)?;
+
+    match report.verdict {
+        AuditVerdict::Pass | AuditVerdict::PassWithWarnings => Ok(summary),
+        AuditVerdict::FailClosed => {
+            let codes: Vec<&str> = report.violation_codes.iter().map(|c| c.as_str()).collect();
+            let mut details = Vec::new();
+            for v in report.held_out_leaks.iter().take(6) {
+                details.push(format!(
+                    "HELDOUT_LEAK[{}] key={} ({}:{} <-> {}:{})",
+                    v.channel.as_str(),
+                    v.key,
+                    v.left_split.label(),
+                    v.left_record_id,
+                    v.right_split.label(),
+                    v.right_record_id
+                ));
+            }
+            for v in report.cross_held_out_overlaps.iter().take(4) {
+                details.push(format!(
+                    "CROSS_HELDOUT[{}] key={} ({}:{} <-> {}:{})",
+                    v.channel.as_str(),
+                    v.key,
+                    v.left_split.label(),
+                    v.left_record_id,
+                    v.right_split.label(),
+                    v.right_record_id
+                ));
+            }
+            for v in report.cross_generation_overlaps.iter().take(6) {
+                details.push(format!(
+                    "CROSS_GEN[{}] key={} ({}:{} <-> {}:{})",
+                    v.channel.as_str(),
+                    v.key,
+                    v.earlier_generation.label(),
+                    v.earlier_record_id,
+                    v.later_generation.label(),
+                    v.later_record_id
+                ));
+            }
+            for v in report.teacher_contaminations.iter().take(6) {
+                details.push(format!(
+                    "TEACHER[{}] {}:{} observed={}",
+                    v.kind.as_str(),
+                    v.split.label(),
+                    v.record_id,
+                    v.observed_value
+                ));
+            }
+            for f in report.family_imbalance_flags.iter().take(4) {
+                details.push(format!(
+                    "IMBALANCE[{}] {}={}/{} ({} bps > {} bps)",
+                    f.generation.label(),
+                    f.dominant_family,
+                    f.dominant_count,
+                    f.total_records,
+                    f.dominant_share_bps,
+                    f.max_family_share_bps
+                ));
+            }
+            Err(format!(
+                "FAIL_CLOSED[{}]: held_out_leaks={}, cross_held_out={}, cross_gen={}, teacher_contam={}, family_imbalance={}, within_gen_dups={}: {}",
+                codes.join(","),
+                report.held_out_leaks.len(),
+                report.cross_held_out_overlaps.len(),
+                report.cross_generation_overlaps.len(),
+                report.teacher_contaminations.len(),
+                report.family_imbalance_flags.len(),
+                report.within_generation_ssa_duplicates.len(),
+                details.join("; ")
+            ))
+        }
+    }
+}
+
 fn optional_number(value: Option<u64>) -> String {
     fmt_opt_u64(value)
 }
@@ -1185,6 +1490,31 @@ mod tests {
             vec!["compare-tagging-passes", "--out", "a", "--out", "b"],
             vec!["qualify-ssr", "--unknown", "x", "--out", "a"],
             vec!["compare-rollout-chaining", "--input", "-bad", "--out", "a"],
+            vec!["audit-multigen-lineage"],
+            vec![
+                "audit-multigen-lineage",
+                "--gen",
+                "G0=g0.jsonl",
+                "--out",
+                "a",
+            ],
+            vec!["audit-multigen-lineage", "--gen", "badformat", "--out", "a"],
+            vec![
+                "audit-multigen-lineage",
+                "--input",
+                "a.json",
+                "--gen",
+                "G1=g1.jsonl",
+                "--out",
+                "out",
+            ],
+            vec![
+                "audit-multigen-lineage",
+                "--max-family-share-bps",
+                "0",
+                "--out",
+                "out",
+            ],
         ] {
             assert!(
                 parse(&args.into_iter().map(String::from).collect::<Vec<_>>()).is_err(),
@@ -1427,6 +1757,50 @@ mod tests {
             Command::CompareOntoaxiom {
                 input: Some(PathBuf::from("oa.json")),
                 out: PathBuf::from("out-dir")
+            }
+        );
+        assert_eq!(
+            parse(&[
+                "audit-multigen-lineage".into(),
+                "--gen".into(),
+                "G1=g1.jsonl".into(),
+                "--gen".into(),
+                "G2=g2.jsonl".into(),
+                "--dev-guard".into(),
+                "guard.jsonl".into(),
+                "--eval-confirm".into(),
+                "confirm.jsonl".into(),
+                "--lockbox".into(),
+                "lb.json".into(),
+                "--strict-family-balance".into(),
+                "--out".into(),
+                "out-dir".into(),
+            ])
+            .unwrap(),
+            Command::AuditMultigenLineage {
+                input: None,
+                split_files: vec![
+                    (
+                        LineageSplitKind::MinedGeneration(GenerationId::new(1).unwrap()),
+                        PathBuf::from("g1.jsonl")
+                    ),
+                    (
+                        LineageSplitKind::MinedGeneration(GenerationId::new(2).unwrap()),
+                        PathBuf::from("g2.jsonl")
+                    ),
+                    (LineageSplitKind::DevGuard, PathBuf::from("guard.jsonl")),
+                    (
+                        LineageSplitKind::EvalConfirm,
+                        PathBuf::from("confirm.jsonl")
+                    ),
+                    (LineageSplitKind::Lockbox, PathBuf::from("lb.json")),
+                ],
+                corpus_id: None,
+                policy_override: Some(LineageAuditPolicy {
+                    fail_on_family_imbalance: true,
+                    ..LineageAuditPolicy::default_strict()
+                }),
+                out: PathBuf::from("out-dir"),
             }
         );
     }
