@@ -335,3 +335,250 @@ fn cli_rejects_bad_multigen_flags_without_creating_output() {
     assert_eq!(res.status.code(), Some(2));
     assert!(!out.exists());
 }
+
+#[test]
+fn cli_control_arm_frozen_g0_and_placebo_overlap_g2_cleanly_while_g1_g2_overlap_still_fails() {
+    let temp = Temp::new();
+    let g1_path = temp.0.join("g1.jsonl");
+    let g2_path = temp.0.join("g2.jsonl");
+    let g2_overlapped_path = temp.0.join("g2_overlap_g1.jsonl");
+    let frozen_g0_path = temp.0.join("frozen_g0.jsonl");
+    let placebo_path = temp.0.join("placebo_shuffled.jsonl");
+    let guard_path = temp.0.join("dev_guard.jsonl");
+    let confirm_path = temp.0.join("eval_confirm.jsonl");
+    let lockbox_path = temp.0.join("lockbox.json");
+
+    let g1_jsonl = concat!(
+        r#"{"id":"g1-0","family":"fam_a","scope":"dev/g1_0.nssa","teacher_calls":0,"prompt":"Repair g1_0","initial_ssa":"fn g1_0(%a: i64) -> i64 {\n  %v = i64.add %a, 3\n  ret %v\n}"}"#,
+        "\n",
+        r#"{"id":"g1-1","family":"fam_b","scope":"dev/g1_1.nssa","teacher_calls":0,"prompt":"Repair g1_1","initial_ssa":"fn g1_1(%a: i64) -> i64 {\n  %v = i64.add %a, 4\n  ret %v\n}"}"#,
+        "\n"
+    );
+    let g2_jsonl = concat!(
+        r#"{"id":"g2-0","family":"fam_a","scope":"dev/g2_0.nssa","teacher_calls":0,"prompt":"Repair g2_0","initial_ssa":"fn g2_0(%a: i64) -> i64 {\n  %v = i64.xor %a, 7\n  ret %v\n}"}"#,
+        "\n",
+        r#"{"id":"g2-1","family":"fam_b","scope":"dev/g2_1.nssa","teacher_calls":0,"prompt":"Repair g2_1","initial_ssa":"fn g2_1(%a: i64) -> i64 {\n  %v = i64.xor %a, 8\n  ret %v\n}"}"#,
+        "\n"
+    );
+    let g2_overlapped_jsonl = format!(
+        "{g2_jsonl}{{\"id\":\"g2-dup-g1\",\"family\":\"fam_a\",\"scope\":\"dev/g2_dup.nssa\",\"teacher_calls\":0,\"initial_ssa\":\"fn g2_copy(%z: i64) -> i64 {{\\n  %w = i64.add %z, 3\\n  ret %w\\n}}\"}}\n"
+    );
+    // frozen_G0 and placebo_shuffled run matched-budget search on the exact same DEV prompt/SSA as G2.
+    let frozen_g0_jsonl = r#"{"id":"g2-0","family":"fam_a","scope":"dev/g2_0.nssa","teacher_calls":0,"prompt":"Repair g2_0","initial_ssa":"fn fg0_0(%x: i64) -> i64 {\n  %r = i64.xor %x, 7\n  ret %r\n}"}"#;
+    let placebo_jsonl = r#"{"id":"g2-1","family":"fam_b","scope":"dev/g2_1.nssa","teacher_calls":0,"prompt":"Repair g2_1","initial_ssa":"fn pl_1(%y: i64) -> i64 {\n  %t = i64.xor %y, 8\n  ret %t\n}"}"#;
+    let guard_jsonl = r#"{"id":"grd-0","family":"fam_a","scope":"guard/0.nssa","initial_ssa":"fn grd_0(%a: i64) -> i64 {\n  %v = i64.lshr %a, 2\n  ret %v\n}"}"#;
+    let confirm_jsonl = r#"{"id":"evc-0","family":"fam_b","scope":"eval/0.nssa","initial_ssa":"fn evc_0(%a: i64) -> i64 {\n  %v = i64.ashr %a, 5\n  ret %v\n}"}"#;
+    let lockbox_json = r#"{"tasks":[{"id":"lb-0","family":"envlab_disjoint","scope":"lockbox/0.nssa","initial_ssa":"fn lb_0(%a: i64) -> i64 {\n  %v = i64.not %a\n  ret %v\n}","expected":{}}]}"#;
+
+    fs::write(&g1_path, g1_jsonl).unwrap();
+    fs::write(&g2_path, g2_jsonl).unwrap();
+    fs::write(&g2_overlapped_path, g2_overlapped_jsonl).unwrap();
+    fs::write(&frozen_g0_path, frozen_g0_jsonl).unwrap();
+    fs::write(&placebo_path, placebo_jsonl).unwrap();
+    fs::write(&guard_path, guard_jsonl).unwrap();
+    fs::write(&confirm_path, confirm_jsonl).unwrap();
+    fs::write(&lockbox_path, lockbox_json).unwrap();
+
+    // 1. Clean pass with --gen G1=... --gen G2=... --gen frozen_G0=... --control placebo_shuffled=...
+    let clean_out = temp.0.join("clean-control");
+    let clean_res = Command::new(env!("CARGO_BIN_EXE_data-lab"))
+        .args(["audit-multigen-lineage", "--gen"])
+        .arg(format!("G1={}", g1_path.display()))
+        .arg("--gen")
+        .arg(format!("G2={}", g2_path.display()))
+        .arg("--gen")
+        .arg(format!("frozen_G0={}", frozen_g0_path.display()))
+        .arg("--control")
+        .arg(format!("placebo_shuffled={}", placebo_path.display()))
+        .arg("--dev-guard")
+        .arg(&guard_path)
+        .arg("--eval-confirm")
+        .arg(&confirm_path)
+        .arg("--lockbox")
+        .arg(&lockbox_path)
+        .args([
+            "--require-teacher-calls",
+            "--corpus-id",
+            "nemotron-routed-skill-rsi-v2-stage-b",
+            "--out",
+        ])
+        .arg(&clean_out)
+        .output()
+        .unwrap();
+    assert!(
+        clean_res.status.success(),
+        "expected clean control-arm audit to pass: {}",
+        String::from_utf8_lossy(&clean_res.stderr)
+    );
+    assert!(clean_out.join("COMPLETE").exists());
+
+    let results_txt = fs::read_to_string(clean_out.join("results.json")).unwrap();
+    let manifest_txt = fs::read_to_string(clean_out.join("lineage_manifest.json")).unwrap();
+    let summary_txt = fs::read_to_string(clean_out.join("summary.md")).unwrap();
+
+    assert!(results_txt.contains("\"verdict\":\"PASS\""));
+    assert!(results_txt.contains("\"control_arm_count\":2"));
+    assert!(results_txt.contains("\"control_arm\":\"frozen_G0\""));
+    assert!(results_txt.contains("\"control_kind\":\"frozen\""));
+    assert!(results_txt.contains("\"control_arm\":\"placebo_shuffled\""));
+    assert!(results_txt.contains("\"control_kind\":\"placebo\""));
+    assert!(results_txt.contains("\"zero_cross_generation_overlap\":true"));
+    assert!(results_txt.contains("\"cross_generation_overlap_count\":0"));
+    assert!(manifest_txt.contains("\"control_arm_count\":2"));
+    assert!(summary_txt.contains("## Control Arms"));
+    assert!(summary_txt.contains("| frozen_G0 | frozen |"));
+    assert!(summary_txt.contains("| placebo_shuffled | placebo |"));
+
+    // Roundtrip emitted inputs.json with control arms cleanly!
+    let rt_out = temp.0.join("clean-control-rt");
+    let rt_res = Command::new(env!("CARGO_BIN_EXE_data-lab"))
+        .args(["audit-multigen-lineage", "--input"])
+        .arg(clean_out.join("inputs.json"))
+        .arg("--out")
+        .arg(&rt_out)
+        .output()
+        .unwrap();
+    assert!(
+        rt_res.status.success(),
+        "control-arm roundtrip failed: {}",
+        String::from_utf8_lossy(&rt_res.stderr)
+    );
+    for name in [
+        "inputs.json",
+        "results.json",
+        "lineage_manifest.json",
+        "summary.md",
+        "COMPLETE",
+    ] {
+        assert_eq!(
+            fs::read(clean_out.join(name)).unwrap(),
+            fs::read(rt_out.join(name)).unwrap(),
+            "control-arm roundtrip {name} differed"
+        );
+    }
+
+    // 2. G1 vs G2 overlap STILL fails closed with E_LINEAGE_CROSS_GEN_OVERLAP even with frozen_G0!
+    let fail_out = temp.0.join("g1-g2-overlap-fail");
+    let fail_res = Command::new(env!("CARGO_BIN_EXE_data-lab"))
+        .args(["audit-multigen-lineage", "--gen"])
+        .arg(format!("G1={}", g1_path.display()))
+        .arg("--gen")
+        .arg(format!("G2={}", g2_overlapped_path.display()))
+        .arg("--gen")
+        .arg(format!("frozen_G0={}", frozen_g0_path.display()))
+        .arg("--dev-guard")
+        .arg(&guard_path)
+        .arg("--eval-confirm")
+        .arg(&confirm_path)
+        .arg("--lockbox")
+        .arg(&lockbox_path)
+        .args(["--require-teacher-calls", "--out"])
+        .arg(&fail_out)
+        .output()
+        .unwrap();
+    assert!(!fail_res.status.success());
+    assert!(!fail_out.join("COMPLETE").exists());
+    let fail_stderr = String::from_utf8_lossy(&fail_res.stderr);
+    assert!(
+        fail_stderr.contains(E_LINEAGE_CROSS_GEN_OVERLAP),
+        "stderr={fail_stderr}"
+    );
+
+    // 3. Explicit --allow-cross-gen-overlap permits the G1/G2 overlap with PASS_WITH_WARNINGS.
+    let allow_out = temp.0.join("g1-g2-overlap-allow");
+    let allow_res = Command::new(env!("CARGO_BIN_EXE_data-lab"))
+        .args(["audit-multigen-lineage", "--gen"])
+        .arg(format!("G1={}", g1_path.display()))
+        .arg("--gen")
+        .arg(format!("G2={}", g2_overlapped_path.display()))
+        .arg("--gen")
+        .arg(format!("frozen_G0={}", frozen_g0_path.display()))
+        .arg("--dev-guard")
+        .arg(&guard_path)
+        .arg("--eval-confirm")
+        .arg(&confirm_path)
+        .arg("--lockbox")
+        .arg(&lockbox_path)
+        .args([
+            "--require-teacher-calls",
+            "--allow-cross-gen-overlap",
+            "--out",
+        ])
+        .arg(&allow_out)
+        .output()
+        .unwrap();
+    assert!(
+        allow_res.status.success(),
+        "expected --allow-cross-gen-overlap to pass with warnings: {}",
+        String::from_utf8_lossy(&allow_res.stderr)
+    );
+    let allow_manifest = fs::read_to_string(allow_out.join("lineage_manifest.json")).unwrap();
+    assert!(allow_manifest.contains("\"verdict\":\"PASS_WITH_WARNINGS\""));
+}
+
+#[test]
+fn cli_control_arm_fails_closed_on_heldout_leak_teacher_contam_and_strict_within_arm_dup() {
+    let temp = Temp::new();
+    let g1_path = temp.0.join("g1.jsonl");
+    let frozen_g0_path = temp.0.join("frozen_g0_bad.jsonl");
+    let confirm_path = temp.0.join("eval_confirm.jsonl");
+
+    fs::write(
+        &g1_path,
+        r#"{"id":"g1-0","family":"fam_a","scope":"dev/g1_0.nssa","teacher_calls":0,"initial_ssa":"fn g1_0(%a: i64) -> i64 {\n  %v = i64.add %a, 1\n  ret %v\n}"}"#,
+    )
+    .unwrap();
+    fs::write(
+        &frozen_g0_path,
+        concat!(
+            r#"{"id":"fg0-0","family":"fam_a","scope":"ctrl/0.nssa","teacher_calls":1,"initial_ssa":"fn fg0_leak(%a: i64) -> i64 {\n  %v = i64.mul %a, 31\n  ret %v\n}"}"#,
+            "\n",
+            r#"{"id":"fg0-1","family":"fam_b","scope":"ctrl/1.nssa","initial_ssa":"fn fg0_dup(%x: i64) -> i64 {\n  %r = i64.mul %x, 31\n  ret %r\n}"}"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+    fs::write(
+        &confirm_path,
+        r#"{"id":"evc-0","family":"fam_a","scope":"eval/0.nssa","initial_ssa":"fn evc_leak(%z: i64) -> i64 {\n  %w = i64.mul %z, 31\n  ret %w\n}"}"#,
+    )
+    .unwrap();
+
+    let out = temp.0.join("control-triple-fail");
+    let res = Command::new(env!("CARGO_BIN_EXE_data-lab"))
+        .args(["audit-multigen-lineage", "--gen"])
+        .arg(format!("G1={}", g1_path.display()))
+        .arg("--gen")
+        .arg(format!("frozen_G0={}", frozen_g0_path.display()))
+        .arg("--eval-confirm")
+        .arg(&confirm_path)
+        .args([
+            "--require-teacher-calls",
+            "--strict-within-gen-dups",
+            "--out",
+        ])
+        .arg(&out)
+        .output()
+        .unwrap();
+
+    assert!(!res.status.success());
+    assert!(!out.join("COMPLETE").exists());
+    let stderr = String::from_utf8_lossy(&res.stderr);
+    assert!(
+        stderr.contains(E_LINEAGE_HELDOUT_LEAKAGE),
+        "stderr={stderr}"
+    );
+    assert!(
+        stderr.contains(E_LINEAGE_TEACHER_CONTAMINATION),
+        "stderr={stderr}"
+    );
+    assert!(
+        stderr.contains(E_LINEAGE_ALPHA_SSA_DUPLICATE),
+        "stderr={stderr}"
+    );
+
+    let manifest = fs::read_to_string(out.join("lineage_manifest.json")).unwrap();
+    assert!(manifest.contains("\"verdict\":\"FAIL_CLOSED\""));
+    assert!(manifest.contains("\"within_control_arm_alpha_ssa_duplicate_count\":1"));
+    assert!(manifest.contains("\"frozen_G0\""));
+}

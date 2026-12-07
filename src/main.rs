@@ -52,7 +52,7 @@ use data_lab::multigen_lineage::{
     audit_multigen_lineage, default_multigen_lineage_spec, ingest_lineage_dataset_text,
     multigen_lineage_input_json, multigen_lineage_manifest_json, multigen_lineage_results_json,
     multigen_lineage_summary_markdown, parse_multigen_lineage_spec_json, AuditVerdict,
-    GenerationId, LineageAuditPolicy, LineageSplitKind, MultigenLineageSpec,
+    ControlArmId, LineageAuditPolicy, LineageSplitKind, MultigenLineageSpec,
 };
 use data_lab::noble_ssa_nwsp::{
     audit_noble_ssa_nwsp, default_noble_ssa_nwsp_spec, ingest_dataset_text,
@@ -103,7 +103,7 @@ use data_lab::tagging_passes::{
 };
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY\n  data-lab curate-noble-ssa-nwsp [--input FILE | [--dev FILE]... [--eval FILE]... [--anchor FILE]... [--lockbox FILE]...] [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab audit-multigen-lineage [--input FILE | [--gen G1=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY\n  data-lab curate-noble-ssa-nwsp [--input FILE | [--dev FILE]... [--eval FILE]... [--anchor FILE]... [--lockbox FILE]...] [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab audit-multigen-lineage [--input FILE | [--gen G1=FILE|CONTROL=FILE]... [--control CONTROL=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -510,7 +510,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
             })
         }
         [command, rest @ ..] if command == "audit-multigen-lineage" => {
-            let usage = "audit-multigen-lineage [--input FILE | [--gen G1=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY";
+            let usage = "audit-multigen-lineage [--input FILE | [--gen G1=FILE|CONTROL=FILE]... [--control CONTROL=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY";
             let mut input: Option<PathBuf> = None;
             let mut split_files: Vec<(LineageSplitKind, PathBuf)> = Vec::new();
             let mut corpus_id: Option<String> = None;
@@ -588,19 +588,33 @@ fn parse(args: &[String]) -> Result<Command, String> {
                         policy_modified = true;
                     }
                     "--gen" => {
-                        let Some((gen_str, path_str)) = val.split_once('=') else {
+                        let Some((arm_str, path_str)) = val.split_once('=') else {
                             return Err(format!(
-                                "invalid --gen argument {val:?}; expected `G<N>=FILE` (e.g. `--gen G1=g1.jsonl`)"
+                                "invalid --gen argument {val:?}; expected `G<N>=FILE` or `<CONTROL>=FILE` (e.g. `--gen G1=g1.jsonl`, `--gen frozen_G0=fg0.jsonl`)"
                             ));
                         };
                         if !valid_path_arg(path_str) {
                             return Err(format!(
-                                "invalid path in --gen {val:?}; expected `G<N>=FILE`"
+                                "invalid path in --gen {val:?}; expected `G<N>=FILE` or `<CONTROL>=FILE`"
                             ));
                         }
-                        let gen_id = GenerationId::parse(gen_str)?;
+                        let split = LineageSplitKind::parse_training_arm(arm_str)?;
+                        split_files.push((split, PathBuf::from(path_str)));
+                    }
+                    "--control" => {
+                        let Some((ctrl_str, path_str)) = val.split_once('=') else {
+                            return Err(format!(
+                                "invalid --control argument {val:?}; expected `<CONTROL>=FILE` (e.g. `--control frozen_G0=fg0.jsonl`)"
+                            ));
+                        };
+                        if !valid_path_arg(path_str) {
+                            return Err(format!(
+                                "invalid path in --control {val:?}; expected `<CONTROL>=FILE`"
+                            ));
+                        }
+                        let ctrl_id = ControlArmId::parse(ctrl_str)?;
                         split_files.push((
-                            LineageSplitKind::MinedGeneration(gen_id),
+                            LineageSplitKind::ControlArm(ctrl_id),
                             PathBuf::from(path_str),
                         ));
                     }
@@ -619,7 +633,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
             }
             if input.is_some() && !split_files.is_empty() {
                 return Err(format!(
-                    "--input cannot be combined with --gen/--dev-guard/--eval-confirm/--lockbox; expected `{usage}`"
+                    "--input cannot be combined with --gen/--control/--dev-guard/--eval-confirm/--lockbox; expected `{usage}`"
                 ));
             }
             let validated_policy = policy.validate()?;
@@ -1252,7 +1266,7 @@ fn run_audit_multigen_lineage(
         for (split, file_path) in split_files {
             let label = sanitize_source_label(file_path);
             let raw = read_bounded_corpus_utf8(file_path)?;
-            let (digest, mut recs) = ingest_lineage_dataset_text(&label, *split, &raw)?;
+            let (digest, mut recs) = ingest_lineage_dataset_text(&label, split.clone(), &raw)?;
             sources.push(digest);
             records.append(&mut recs);
         }
@@ -1338,8 +1352,26 @@ fn run_audit_multigen_lineage(
                     f.max_family_share_bps
                 ));
             }
+            for d in report.within_generation_ssa_duplicates.iter().take(4) {
+                details.push(format!(
+                    "WITHIN_GEN_DUP[{}] {} -> {} (alpha={})",
+                    d.generation.label(),
+                    d.duplicate_record_id,
+                    d.canonical_record_id,
+                    d.alpha_ssa_sha256
+                ));
+            }
+            for d in report.within_control_arm_ssa_duplicates.iter().take(4) {
+                details.push(format!(
+                    "WITHIN_CONTROL_DUP[{}] {} -> {} (alpha={})",
+                    d.control_arm.label(),
+                    d.duplicate_record_id,
+                    d.canonical_record_id,
+                    d.alpha_ssa_sha256
+                ));
+            }
             Err(format!(
-                "FAIL_CLOSED[{}]: held_out_leaks={}, cross_held_out={}, cross_gen={}, teacher_contam={}, family_imbalance={}, within_gen_dups={}: {}",
+                "FAIL_CLOSED[{}]: held_out_leaks={}, cross_held_out={}, cross_gen={}, teacher_contam={}, family_imbalance={}, within_gen_dups={}, within_control_dups={}: {}",
                 codes.join(","),
                 report.held_out_leaks.len(),
                 report.cross_held_out_overlaps.len(),
@@ -1347,6 +1379,7 @@ fn run_audit_multigen_lineage(
                 report.teacher_contaminations.len(),
                 report.family_imbalance_flags.len(),
                 report.within_generation_ssa_duplicates.len(),
+                report.within_control_arm_ssa_duplicates.len(),
                 details.join("; ")
             ))
         }
@@ -1429,6 +1462,7 @@ fn summary_markdown(scenario: &Scenario, arms: &[ArmResult]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use data_lab::multigen_lineage::GenerationId;
 
     #[test]
     fn serialization_preserves_control_characters_and_unknown_values() {
@@ -1501,10 +1535,47 @@ mod tests {
             vec!["audit-multigen-lineage", "--gen", "badformat", "--out", "a"],
             vec![
                 "audit-multigen-lineage",
+                "--gen",
+                "frozen_=fg0.jsonl",
+                "--out",
+                "a",
+            ],
+            vec![
+                "audit-multigen-lineage",
+                "--gen",
+                "dev_guard=g.jsonl",
+                "--out",
+                "a",
+            ],
+            vec![
+                "audit-multigen-lineage",
+                "--control",
+                "G1=g1.jsonl",
+                "--out",
+                "a",
+            ],
+            vec![
+                "audit-multigen-lineage",
+                "--control",
+                "badformat",
+                "--out",
+                "a",
+            ],
+            vec![
+                "audit-multigen-lineage",
                 "--input",
                 "a.json",
                 "--gen",
                 "G1=g1.jsonl",
+                "--out",
+                "out",
+            ],
+            vec![
+                "audit-multigen-lineage",
+                "--input",
+                "a.json",
+                "--control",
+                "frozen_G0=fg0.jsonl",
                 "--out",
                 "out",
             ],
@@ -1766,6 +1837,10 @@ mod tests {
                 "G1=g1.jsonl".into(),
                 "--gen".into(),
                 "G2=g2.jsonl".into(),
+                "--gen".into(),
+                "frozen_G0=fg0.jsonl".into(),
+                "--control".into(),
+                "placebo_wrong_route=pl.jsonl".into(),
                 "--dev-guard".into(),
                 "guard.jsonl".into(),
                 "--eval-confirm".into(),
@@ -1787,6 +1862,16 @@ mod tests {
                     (
                         LineageSplitKind::MinedGeneration(GenerationId::new(2).unwrap()),
                         PathBuf::from("g2.jsonl")
+                    ),
+                    (
+                        LineageSplitKind::ControlArm(ControlArmId::parse("frozen_G0").unwrap()),
+                        PathBuf::from("fg0.jsonl")
+                    ),
+                    (
+                        LineageSplitKind::ControlArm(
+                            ControlArmId::parse("placebo_wrong_route").unwrap()
+                        ),
+                        PathBuf::from("pl.jsonl")
                     ),
                     (LineageSplitKind::DevGuard, PathBuf::from("guard.jsonl")),
                     (

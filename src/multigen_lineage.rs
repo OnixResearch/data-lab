@@ -7,19 +7,22 @@
 //!
 //! Guarantees:
 //! - Structural alpha-normalized `noble-ssa/0` duplicate detection within each
-//!   mined generation and across generations (`%p0/%p1`, `%v0/%v1`, function name
-//!   erased to `_`), reusing `noble_ssa_nwsp::alpha_normalize_noble_ssa`.
+//!   mined generation and control arm, and across generations (`%p0/%p1`, `%v0/%v1`,
+//!   function name erased to `_`), reusing `noble_ssa_nwsp::alpha_normalize_noble_ssa`.
 //! - Cross-generation overlap detection (`G_i` vs `G_j`, `i != j`) across
 //!   `record_id`, `alpha_ssa_sha256`, `content_sha256`, `declared_fingerprint`,
-//!   `scope`, and `normalized_prompt`.
+//!   `scope`, and `normalized_prompt`, while allowing matched-budget control arms
+//!   (`frozen_*`, `placebo*`, `control_*`, `ablation_*`, `baseline*`) to share DEV
+//!   prompts with mined generations without triggering `E_LINEAGE_CROSS_GEN_OVERLAP`.
 //! - Per-generation family imbalance detection using exact integer basis-point
 //!   cross-multiplication (flagging whenever one family exceeds `max_family_share_bps`,
 //!   default `5000` bps = `> 50%` of raw records or unique recoveries).
 //! - Fail-closed `teacher_calls != 0` contamination detection (catching positive,
-//!   negative, or non-integer `teacher_calls`, plus optional strict presence checks).
-//! - Fail-closed `0%` leakage enforcement between mined generations and held-out
-//!   splits (`DEV_GUARD`, `EVAL_CONFIRM`, `LOCKBOX`), as well as between distinct
-//!   held-out splits (including mandatory `LockboxFamily` disjointness).
+//!   negative, or non-integer `teacher_calls`, plus optional strict presence checks)
+//!   across both mined generations and control arms.
+//! - Fail-closed `0%` leakage enforcement between mined generations / control arms
+//!   and held-out splits (`DEV_GUARD`, `EVAL_CONFIRM`, `LOCKBOX`), as well as between
+//!   distinct held-out splits (including mandatory `LockboxFamily` disjointness).
 //! - Deterministic SHA-256-sealed `lineage_manifest.json` with zero host paths.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,6 +41,7 @@ pub const MULTIGEN_REPORT_SCHEMA: &str = "data-lab.multigen-lineage-report.v1";
 pub const MULTIGEN_MANIFEST_SCHEMA: &str = "data-lab.multigen-lineage-manifest.v1";
 
 pub const MAX_GENERATION_INDEX: u32 = 64;
+pub const MAX_CONTROL_ARM_LABEL_BYTES: usize = 64;
 pub const MAX_MULTIGEN_RECORDS: usize = 16_384;
 pub const MAX_MULTIGEN_SOURCES: usize = 128;
 pub const MAX_SPEC_JSON_NODES: usize = 524_288;
@@ -101,10 +105,124 @@ impl GenerationId {
     }
 }
 
-/// Exhaustive split classification for multi-generation self-distillation audits.
+/// Exhaustive classification of non-sequential experimental control arms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ControlArmKind {
+    Frozen,
+    Placebo,
+    Control,
+    Ablation,
+    Baseline,
+}
+
+impl ControlArmKind {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Frozen => "frozen",
+            Self::Placebo => "placebo",
+            Self::Control => "control",
+            Self::Ablation => "ablation",
+            Self::Baseline => "baseline",
+        }
+    }
+}
+
+/// Bounded validated control-arm identifier (e.g. `frozen_G0`, `placebo_shuffled`,
+/// `placebo_wrong_route`, `control_*`, `ablation_*`, `baseline_*`).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ControlArmId {
+    label: String,
+    kind: ControlArmKind,
+}
+
+impl ControlArmId {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.len() > MAX_CONTROL_ARM_LABEL_BYTES {
+            return Err(format!(
+                "invalid control arm label {raw:?}; length must be 1..={MAX_CONTROL_ARM_LABEL_BYTES} bytes"
+            ));
+        }
+        if !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err(format!(
+                "invalid control arm label {raw:?}; only ASCII letters, digits, '_', and '-' are allowed"
+            ));
+        }
+        if trimmed.starts_with('_')
+            || trimmed.starts_with('-')
+            || trimmed.ends_with('_')
+            || trimmed.ends_with('-')
+        {
+            return Err(format!(
+                "invalid control arm label {raw:?}; must not start or end with '_' or '-'"
+            ));
+        }
+        for pair in trimmed.as_bytes().windows(2) {
+            if matches!(pair[0], b'_' | b'-') && matches!(pair[1], b'_' | b'-') {
+                return Err(format!(
+                    "invalid control arm label {raw:?}; consecutive separators are not allowed"
+                ));
+            }
+        }
+
+        let lower = trimmed.to_ascii_lowercase();
+        let has_prefixed_suffix = |prefix: &str| -> bool {
+            lower.strip_prefix(prefix).is_some_and(|rest| {
+                rest.strip_prefix('_')
+                    .or_else(|| rest.strip_prefix('-'))
+                    .is_some_and(|suffix| !suffix.is_empty())
+            })
+        };
+
+        let kind = if has_prefixed_suffix("frozen") {
+            ControlArmKind::Frozen
+        } else if lower == "placebo" || has_prefixed_suffix("placebo") {
+            ControlArmKind::Placebo
+        } else if has_prefixed_suffix("control") {
+            ControlArmKind::Control
+        } else if has_prefixed_suffix("ablation") {
+            ControlArmKind::Ablation
+        } else if lower == "baseline" || has_prefixed_suffix("baseline") {
+            ControlArmKind::Baseline
+        } else {
+            return Err(format!(
+                "invalid control arm label {raw:?}; expected frozen_<suffix>, placebo[_<suffix>], control_<suffix>, ablation_<suffix>, or baseline[_<suffix>]"
+            ));
+        };
+
+        Ok(Self {
+            label: trimmed.to_string(),
+            kind,
+        })
+    }
+
+    #[must_use]
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    #[must_use]
+    pub const fn kind(&self) -> ControlArmKind {
+        self.kind
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SplitRole<'a> {
+    MinedGeneration(GenerationId),
+    ControlArm(&'a ControlArmId),
+    HeldOut,
+}
+
+/// Exhaustive split classification for multi-generation self-distillation audits.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LineageSplitKind {
     MinedGeneration(GenerationId),
+    ControlArm(ControlArmId),
     DevGuard,
     EvalConfirm,
     Lockbox,
@@ -112,9 +230,10 @@ pub enum LineageSplitKind {
 
 impl LineageSplitKind {
     #[must_use]
-    pub fn label(self) -> String {
+    pub fn label(&self) -> String {
         match self {
             Self::MinedGeneration(g) => g.label(),
+            Self::ControlArm(c) => c.label().to_string(),
             Self::DevGuard => "dev_guard".to_string(),
             Self::EvalConfirm => "eval_confirm".to_string(),
             Self::Lockbox => "lockbox".to_string(),
@@ -122,27 +241,75 @@ impl LineageSplitKind {
     }
 
     #[must_use]
-    pub const fn is_held_out(self) -> bool {
+    pub const fn is_held_out(&self) -> bool {
         match self {
-            Self::MinedGeneration(_) => false,
+            Self::MinedGeneration(_) | Self::ControlArm(_) => false,
             Self::DevGuard | Self::EvalConfirm | Self::Lockbox => true,
         }
     }
 
     #[must_use]
-    pub const fn is_lockbox(self) -> bool {
+    pub const fn is_control_arm(&self) -> bool {
         match self {
-            Self::Lockbox => true,
-            Self::MinedGeneration(_) | Self::DevGuard | Self::EvalConfirm => false,
+            Self::ControlArm(_) => true,
+            Self::MinedGeneration(_) | Self::DevGuard | Self::EvalConfirm | Self::Lockbox => false,
         }
     }
 
     #[must_use]
-    pub const fn generation(self) -> Option<GenerationId> {
+    pub const fn is_mined_generation(&self) -> bool {
         match self {
-            Self::MinedGeneration(g) => Some(g),
-            Self::DevGuard | Self::EvalConfirm | Self::Lockbox => None,
+            Self::MinedGeneration(_) => true,
+            Self::ControlArm(_) | Self::DevGuard | Self::EvalConfirm | Self::Lockbox => false,
         }
+    }
+
+    #[must_use]
+    pub const fn is_lockbox(&self) -> bool {
+        match self {
+            Self::Lockbox => true,
+            Self::MinedGeneration(_) | Self::ControlArm(_) | Self::DevGuard | Self::EvalConfirm => {
+                false
+            }
+        }
+    }
+
+    #[must_use]
+    pub const fn generation(&self) -> Option<GenerationId> {
+        match self {
+            Self::MinedGeneration(g) => Some(*g),
+            Self::ControlArm(_) | Self::DevGuard | Self::EvalConfirm | Self::Lockbox => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn control_arm(&self) -> Option<&ControlArmId> {
+        match self {
+            Self::ControlArm(c) => Some(c),
+            Self::MinedGeneration(_) | Self::DevGuard | Self::EvalConfirm | Self::Lockbox => None,
+        }
+    }
+
+    const fn role(&self) -> SplitRole<'_> {
+        match self {
+            Self::MinedGeneration(g) => SplitRole::MinedGeneration(*g),
+            Self::ControlArm(c) => SplitRole::ControlArm(c),
+            Self::DevGuard | Self::EvalConfirm | Self::Lockbox => SplitRole::HeldOut,
+        }
+    }
+
+    /// Parses either a sequential mined generation (`G1..=G64`) or a typed control
+    /// arm (`frozen_*`, `placebo*`, `control_*`, `ablation_*`, `baseline*`).
+    pub fn parse_training_arm(raw: &str) -> Result<Self, String> {
+        if let Ok(gen_id) = GenerationId::parse(raw) {
+            return Ok(Self::MinedGeneration(gen_id));
+        }
+        if let Ok(control_id) = ControlArmId::parse(raw) {
+            return Ok(Self::ControlArm(control_id));
+        }
+        Err(format!(
+            "invalid generation or control arm label {raw:?}; expected G1..G{MAX_GENERATION_INDEX} or a control arm (frozen_<suffix>, placebo[_<suffix>], control_<suffix>, ablation_<suffix>, baseline[_<suffix>])"
+        ))
     }
 
     pub fn parse(raw: &str) -> Result<Self, String> {
@@ -151,13 +318,11 @@ impl LineageSplitKind {
             "dev_guard" | "dev-guard" | "guard" => Ok(Self::DevGuard),
             "eval_confirm" | "eval-confirm" | "confirm" | "eval" | "val" => Ok(Self::EvalConfirm),
             "lockbox" | "blind_lockbox" | "blind-lockbox" | "test_lockbox" => Ok(Self::Lockbox),
-            _ => GenerationId::parse(raw)
-                .map(Self::MinedGeneration)
-                .map_err(|_| {
-                    format!(
-                        "invalid lineage split {raw:?}; expected G1..G{MAX_GENERATION_INDEX}, dev_guard, eval_confirm, or lockbox"
-                    )
-                }),
+            _ => Self::parse_training_arm(raw).map_err(|_| {
+                format!(
+                    "invalid lineage split {raw:?}; expected G1..G{MAX_GENERATION_INDEX}, a control arm (frozen_*, placebo*, control_*, ablation_*, baseline*), dev_guard, eval_confirm, or lockbox"
+                )
+            }),
         }
     }
 }
@@ -395,6 +560,14 @@ pub struct WithinGenerationSsaDuplicate {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WithinControlArmSsaDuplicate {
+    pub control_arm: ControlArmId,
+    pub canonical_record_id: String,
+    pub duplicate_record_id: String,
+    pub alpha_ssa_sha256: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CrossGenerationOverlap {
     pub channel: LeakageChannel,
     pub key: String,
@@ -461,6 +634,28 @@ pub struct GenerationAuditSummary {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ControlArmAuditSummary {
+    pub control_arm: ControlArmId,
+    pub record_count: usize,
+    pub unique_content_sha256_count: usize,
+    pub ssa_functions_extracted: usize,
+    pub unique_alpha_ssa_fingerprints: usize,
+    pub within_arm_alpha_ssa_duplicates: usize,
+    pub duplicate_rate_bps: u32,
+    pub zero_teacher_verified_count: usize,
+    pub missing_teacher_calls_count: usize,
+    pub teacher_contamination_count: usize,
+    pub distinct_families: usize,
+    pub dominant_family: Option<String>,
+    pub dominant_family_share_bps: u32,
+    pub dominant_unique_family: Option<String>,
+    pub dominant_unique_family_share_bps: u32,
+    pub family_counts: BTreeMap<String, usize>,
+    pub unique_recovery_family_counts: BTreeMap<String, usize>,
+    pub shared_dev_overlap_with_generations: BTreeMap<String, usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeldOutSplitSummary {
     pub split: LineageSplitKind,
     pub record_count: usize,
@@ -501,15 +696,18 @@ pub struct MultigenLineageAuditReport {
     pub family_imbalance_flagged: bool,
     pub total_records: usize,
     pub mined_generation_count: usize,
+    pub control_arm_count: usize,
     pub held_out_split_count: usize,
     pub sources: Vec<LineageSourceDigest>,
     pub generation_summaries: Vec<GenerationAuditSummary>,
+    pub control_arm_summaries: Vec<ControlArmAuditSummary>,
     pub held_out_summaries: Vec<HeldOutSplitSummary>,
     pub leakage_channel_counts: BTreeMap<LeakageChannel, usize>,
     pub held_out_leaks: Vec<HeldOutLeakViolation>,
     pub cross_held_out_overlaps: Vec<HeldOutLeakViolation>,
     pub cross_generation_overlaps: Vec<CrossGenerationOverlap>,
     pub within_generation_ssa_duplicates: Vec<WithinGenerationSsaDuplicate>,
+    pub within_control_arm_ssa_duplicates: Vec<WithinControlArmSsaDuplicate>,
     pub teacher_contaminations: Vec<TeacherContaminationViolation>,
     pub family_imbalance_flags: Vec<FamilyImbalanceFlag>,
     pub rows: Vec<LineageAuditRow>,
@@ -722,7 +920,7 @@ pub fn ingest_lineage_dataset_text(
         if let Ok(FlexJson::Object(root)) =
             parse_flex_json_bounded(trimmed, MAX_CORPUS_BYTES, MAX_SPEC_JSON_NODES)
         {
-            if let Some(records) = try_ingest_lineage_manifest(&root, split, source_label)? {
+            if let Some(records) = try_ingest_lineage_manifest(&root, &split, source_label)? {
                 if records.is_empty() {
                     return Err(format!("manifest {source_label:?} contained zero records"));
                 }
@@ -759,7 +957,7 @@ pub fn ingest_lineage_dataset_text(
         };
         records.push(record_from_json_object(
             obj,
-            split,
+            split.clone(),
             source_label,
             idx + 1,
             s,
@@ -782,7 +980,7 @@ pub fn ingest_lineage_dataset_text(
 
 fn try_ingest_lineage_manifest(
     root: &BTreeMap<String, FlexJson>,
-    split: LineageSplitKind,
+    split: &LineageSplitKind,
     source_label: &str,
 ) -> Result<Option<Vec<LineageRecord>>, String> {
     let inherited_teacher = root
@@ -810,7 +1008,7 @@ fn try_ingest_lineage_manifest(
                 );
                 records.push(record_from_json_object(
                     obj,
-                    split,
+                    split.clone(),
                     source_label,
                     idx + 1,
                     &synthetic_raw,
@@ -889,7 +1087,7 @@ fn try_ingest_lineage_manifest(
             );
             records.push(LineageRecord {
                 id,
-                split,
+                split: split.clone(),
                 source_label: source_label.to_string(),
                 family,
                 scope,
@@ -944,7 +1142,7 @@ fn dominant_entry(counts: &BTreeMap<String, usize>) -> (Option<String>, usize) {
     }
 }
 
-struct GenAccumulator {
+struct ArmAccumulator {
     record_count: usize,
     content_set: BTreeSet<String>,
     ssa_extracted: usize,
@@ -958,7 +1156,7 @@ struct GenAccumulator {
     unique_recovery_keys: BTreeMap<String, BTreeSet<String>>,
 }
 
-impl GenAccumulator {
+impl ArmAccumulator {
     fn new() -> Self {
         Self {
             record_count: 0,
@@ -973,6 +1171,41 @@ impl GenAccumulator {
             family_counts: BTreeMap::new(),
             unique_recovery_keys: BTreeMap::new(),
         }
+    }
+
+    fn record_common(
+        &mut self,
+        rec: &LineageRecord,
+        ssa_extracted_for_row: usize,
+        rec_alpha_fps: &[String],
+        teacher_contaminated: bool,
+    ) {
+        self.record_count += 1;
+        self.content_set.insert(rec.content_sha256.clone());
+        self.ssa_extracted += ssa_extracted_for_row;
+
+        match rec.teacher_calls {
+            TeacherCallsObservation::Zero => self.zero_teacher_verified += 1,
+            TeacherCallsObservation::Absent => self.missing_teacher_calls += 1,
+            TeacherCallsObservation::NonZero(_) | TeacherCallsObservation::InvalidType(_) => {}
+        }
+        if teacher_contaminated {
+            self.teacher_contaminated += 1;
+        }
+
+        let fam_key = rec
+            .family
+            .clone()
+            .unwrap_or_else(|| "<unlabeled>".to_string());
+        *self.family_counts.entry(fam_key.clone()).or_insert(0) += 1;
+        let unique_recovery_id = rec_alpha_fps
+            .first()
+            .cloned()
+            .unwrap_or_else(|| rec.content_sha256.clone());
+        self.unique_recovery_keys
+            .entry(fam_key)
+            .or_default()
+            .insert(unique_recovery_id);
     }
 }
 
@@ -1020,41 +1253,49 @@ pub fn audit_multigen_lineage(
         BTreeMap::new();
     let mut family_owners: BTreeMap<String, BTreeMap<LineageSplitKind, String>> = BTreeMap::new();
     let mut within_gen_ssa_first: BTreeMap<(GenerationId, String), String> = BTreeMap::new();
+    let mut within_control_ssa_first: BTreeMap<(ControlArmId, String), String> = BTreeMap::new();
 
     let mut within_generation_ssa_duplicates: Vec<WithinGenerationSsaDuplicate> = Vec::new();
+    let mut within_control_arm_ssa_duplicates: Vec<WithinControlArmSsaDuplicate> = Vec::new();
     let mut teacher_contaminations: Vec<TeacherContaminationViolation> = Vec::new();
-    let mut gen_accs: BTreeMap<GenerationId, GenAccumulator> = BTreeMap::new();
+    let mut gen_accs: BTreeMap<GenerationId, ArmAccumulator> = BTreeMap::new();
+    let mut control_accs: BTreeMap<ControlArmId, ArmAccumulator> = BTreeMap::new();
     let mut held_out_accs: BTreeMap<LineageSplitKind, HeldOutAccumulator> = BTreeMap::new();
     let mut rows: Vec<LineageAuditRow> = Vec::with_capacity(spec.records.len());
 
     let mut register_channel =
-        |channel: LeakageChannel, key: String, split: LineageSplitKind, record_id: &str| {
+        |channel: LeakageChannel, key: String, split: &LineageSplitKind, record_id: &str| {
             if key.is_empty() {
                 return;
             }
             channel_owners
                 .entry((channel, key))
                 .or_default()
-                .entry(split)
+                .entry(split.clone())
                 .or_insert_with(|| record_id.to_string());
         };
 
     for rec in &spec.records {
-        register_channel(LeakageChannel::RecordId, rec.id.clone(), rec.split, &rec.id);
+        register_channel(
+            LeakageChannel::RecordId,
+            rec.id.clone(),
+            &rec.split,
+            &rec.id,
+        );
         register_channel(
             LeakageChannel::ContentSha256,
             rec.content_sha256.clone(),
-            rec.split,
+            &rec.split,
             &rec.id,
         );
         if let Some(sc) = &rec.scope {
-            register_channel(LeakageChannel::Scope, sc.clone(), rec.split, &rec.id);
+            register_channel(LeakageChannel::Scope, sc.clone(), &rec.split, &rec.id);
         }
         for fp in &rec.declared_fingerprints {
             register_channel(
                 LeakageChannel::DeclaredFingerprint,
                 fp.clone(),
-                rec.split,
+                &rec.split,
                 &rec.id,
             );
         }
@@ -1064,7 +1305,7 @@ pub fn audit_multigen_lineage(
                 register_channel(
                     LeakageChannel::NormalizedPrompt,
                     sha256_hex(norm.as_bytes()),
-                    rec.split,
+                    &rec.split,
                     &rec.id,
                 );
             }
@@ -1073,7 +1314,7 @@ pub fn audit_multigen_lineage(
             family_owners
                 .entry(fam.clone())
                 .or_default()
-                .entry(rec.split)
+                .entry(rec.split.clone())
                 .or_insert_with(|| rec.id.clone());
         }
 
@@ -1099,7 +1340,7 @@ pub fn audit_multigen_lineage(
             register_channel(
                 LeakageChannel::AlphaSsaSha256,
                 alpha_hash.clone(),
-                rec.split,
+                &rec.split,
                 &rec.id,
             );
         }
@@ -1111,7 +1352,7 @@ pub fn audit_multigen_lineage(
             TeacherCallsObservation::NonZero(count) => {
                 teacher_contaminated = true;
                 teacher_contaminations.push(TeacherContaminationViolation {
-                    split: rec.split,
+                    split: rec.split.clone(),
                     record_id: rec.id.clone(),
                     kind: TeacherContaminationKind::NonZeroCount,
                     observed_value: count.to_string(),
@@ -1125,7 +1366,7 @@ pub fn audit_multigen_lineage(
             TeacherCallsObservation::InvalidType(desc) => {
                 teacher_contaminated = true;
                 teacher_contaminations.push(TeacherContaminationViolation {
-                    split: rec.split,
+                    split: rec.split.clone(),
                     record_id: rec.id.clone(),
                     kind: TeacherContaminationKind::InvalidType,
                     observed_value: desc.clone(),
@@ -1137,55 +1378,44 @@ pub fn audit_multigen_lineage(
                 });
             }
             TeacherCallsObservation::Absent => {
-                if !rec.split.is_held_out() && policy.require_explicit_teacher_calls {
-                    teacher_contaminated = true;
-                    teacher_contaminations.push(TeacherContaminationViolation {
-                        split: rec.split,
-                        record_id: rec.id.clone(),
-                        kind: TeacherContaminationKind::MissingRequiredField,
-                        observed_value: "absent".to_string(),
-                        detail: format!(
-                            "mined generation record {}:{} omitted required teacher_calls=0 field",
-                            rec.split.label(),
-                            rec.id
-                        ),
-                    });
+                let arm_kind_desc = match &rec.split {
+                    LineageSplitKind::MinedGeneration(_) => Some("mined generation"),
+                    LineageSplitKind::ControlArm(_) => Some("control arm"),
+                    LineageSplitKind::DevGuard
+                    | LineageSplitKind::EvalConfirm
+                    | LineageSplitKind::Lockbox => None,
+                };
+                if let Some(kind_desc) = arm_kind_desc {
+                    if policy.require_explicit_teacher_calls {
+                        teacher_contaminated = true;
+                        teacher_contaminations.push(TeacherContaminationViolation {
+                            split: rec.split.clone(),
+                            record_id: rec.id.clone(),
+                            kind: TeacherContaminationKind::MissingRequiredField,
+                            observed_value: "absent".to_string(),
+                            detail: format!(
+                                "{kind_desc} record {}:{} omitted required teacher_calls=0 field",
+                                rec.split.label(),
+                                rec.id
+                            ),
+                        });
+                    }
                 }
             }
         }
 
-        // Update per-split / per-generation accumulators and detect within-generation alpha-SSA duplicates.
+        // Update per-split / per-generation / per-control-arm accumulators and detect within-arm alpha-SSA duplicates.
         let mut within_dup_of: Option<String> = None;
-        match rec.split {
+        match &rec.split {
             LineageSplitKind::MinedGeneration(gen_id) => {
-                let acc = gen_accs.entry(gen_id).or_insert_with(GenAccumulator::new);
-                acc.record_count += 1;
-                acc.content_set.insert(rec.content_sha256.clone());
-                acc.ssa_extracted += ssa_extracted_for_row;
-
-                match rec.teacher_calls {
-                    TeacherCallsObservation::Zero => acc.zero_teacher_verified += 1,
-                    TeacherCallsObservation::Absent => acc.missing_teacher_calls += 1,
-                    TeacherCallsObservation::NonZero(_)
-                    | TeacherCallsObservation::InvalidType(_) => {}
-                }
-                if teacher_contaminated {
-                    acc.teacher_contaminated += 1;
-                }
-
-                let fam_key = rec
-                    .family
-                    .clone()
-                    .unwrap_or_else(|| "<unlabeled>".to_string());
-                *acc.family_counts.entry(fam_key.clone()).or_insert(0) += 1;
-                let unique_recovery_id = rec_alpha_fps
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(|| rec.content_sha256.clone());
-                acc.unique_recovery_keys
-                    .entry(fam_key)
-                    .or_default()
-                    .insert(unique_recovery_id);
+                let gen_id = *gen_id;
+                let acc = gen_accs.entry(gen_id).or_insert_with(ArmAccumulator::new);
+                acc.record_common(
+                    rec,
+                    ssa_extracted_for_row,
+                    &rec_alpha_fps,
+                    teacher_contaminated,
+                );
 
                 for alpha_hash in &rec_alpha_fps {
                     acc.alpha_set.insert(alpha_hash.clone());
@@ -1209,11 +1439,44 @@ pub fn audit_multigen_lineage(
                     }
                 }
             }
+            LineageSplitKind::ControlArm(ctrl_id) => {
+                let acc = control_accs
+                    .entry(ctrl_id.clone())
+                    .or_insert_with(ArmAccumulator::new);
+                acc.record_common(
+                    rec,
+                    ssa_extracted_for_row,
+                    &rec_alpha_fps,
+                    teacher_contaminated,
+                );
+
+                for alpha_hash in &rec_alpha_fps {
+                    acc.alpha_set.insert(alpha_hash.clone());
+                    let key = (ctrl_id.clone(), alpha_hash.clone());
+                    if let Some(first_id) = within_control_ssa_first.get(&key) {
+                        if first_id != &rec.id {
+                            acc.within_dups += 1;
+                            acc.dup_record_ids.insert(rec.id.clone());
+                            if within_dup_of.is_none() {
+                                within_dup_of = Some(first_id.clone());
+                            }
+                            within_control_arm_ssa_duplicates.push(WithinControlArmSsaDuplicate {
+                                control_arm: ctrl_id.clone(),
+                                canonical_record_id: first_id.clone(),
+                                duplicate_record_id: rec.id.clone(),
+                                alpha_ssa_sha256: alpha_hash.clone(),
+                            });
+                        }
+                    } else {
+                        within_control_ssa_first.insert(key, rec.id.clone());
+                    }
+                }
+            }
             LineageSplitKind::DevGuard
             | LineageSplitKind::EvalConfirm
             | LineageSplitKind::Lockbox => {
                 let acc = held_out_accs
-                    .entry(rec.split)
+                    .entry(rec.split.clone())
                     .or_insert_with(HeldOutAccumulator::new);
                 acc.record_count += 1;
                 acc.content_set.insert(rec.content_sha256.clone());
@@ -1229,7 +1492,7 @@ pub fn audit_multigen_lineage(
 
         rows.push(LineageAuditRow {
             id: rec.id.clone(),
-            split: rec.split,
+            split: rec.split.clone(),
             source_label: rec.source_label.clone(),
             family: rec.family.clone(),
             provenance: rec.provenance.clone(),
@@ -1243,7 +1506,8 @@ pub fn audit_multigen_lineage(
         });
     }
 
-    // Evaluate cross-generation overlaps, held-out leaks, and cross-held-out overlaps.
+    // Evaluate cross-generation overlaps, held-out leaks, cross-held-out overlaps,
+    // and allowed matched-budget control-arm sharing against mined generations.
     let mut leakage_channel_counts: BTreeMap<LeakageChannel, usize> = LeakageChannel::all()
         .into_iter()
         .map(|c| (c, 0usize))
@@ -1251,6 +1515,8 @@ pub fn audit_multigen_lineage(
     let mut held_out_leaks: Vec<HeldOutLeakViolation> = Vec::new();
     let mut cross_held_out_overlaps: Vec<HeldOutLeakViolation> = Vec::new();
     let mut cross_generation_overlaps: Vec<CrossGenerationOverlap> = Vec::new();
+    let mut control_shared_gen_overlaps: BTreeMap<ControlArmId, BTreeMap<String, usize>> =
+        BTreeMap::new();
 
     let mut held_out_leaked_records: BTreeSet<(LineageSplitKind, String)> = BTreeSet::new();
     let mut cross_gen_overlapped_records: BTreeSet<(LineageSplitKind, String)> = BTreeSet::new();
@@ -1259,20 +1525,16 @@ pub fn audit_multigen_lineage(
         if owners.len() <= 1 {
             continue;
         }
-        let entries: Vec<(LineageSplitKind, &String)> =
-            owners.iter().map(|(s, id)| (*s, id)).collect();
+        let entries: Vec<(&LineageSplitKind, &String)> = owners.iter().collect();
         for i in 0..entries.len() {
             for j in (i + 1)..entries.len() {
                 let (ls, lid) = entries[i];
                 let (rs, rid) = entries[j];
-                match (ls, rs) {
-                    (
-                        LineageSplitKind::MinedGeneration(g1),
-                        LineageSplitKind::MinedGeneration(g2),
-                    ) => {
+                match (ls.role(), rs.role()) {
+                    (SplitRole::MinedGeneration(g1), SplitRole::MinedGeneration(g2)) => {
                         *leakage_channel_counts.entry(*channel).or_insert(0) += 1;
-                        cross_gen_overlapped_records.insert((ls, lid.clone()));
-                        cross_gen_overlapped_records.insert((rs, rid.clone()));
+                        cross_gen_overlapped_records.insert((ls.clone(), lid.clone()));
+                        cross_gen_overlapped_records.insert((rs.clone(), rid.clone()));
                         cross_generation_overlaps.push(CrossGenerationOverlap {
                             channel: *channel,
                             key: key.clone(),
@@ -1282,31 +1544,48 @@ pub fn audit_multigen_lineage(
                             later_record_id: rid.clone(),
                         });
                     }
-                    (a, b) if a.is_held_out() && b.is_held_out() => {
+                    (SplitRole::HeldOut, SplitRole::HeldOut) => {
                         *leakage_channel_counts.entry(*channel).or_insert(0) += 1;
-                        held_out_leaked_records.insert((a, lid.clone()));
-                        held_out_leaked_records.insert((b, rid.clone()));
+                        held_out_leaked_records.insert((ls.clone(), lid.clone()));
+                        held_out_leaked_records.insert((rs.clone(), rid.clone()));
                         cross_held_out_overlaps.push(HeldOutLeakViolation {
                             channel: *channel,
                             key: key.clone(),
-                            left_split: a,
+                            left_split: ls.clone(),
                             left_record_id: lid.clone(),
-                            right_split: b,
+                            right_split: rs.clone(),
                             right_record_id: rid.clone(),
                         });
                     }
-                    (a, b) => {
+                    (SplitRole::MinedGeneration(_), SplitRole::HeldOut)
+                    | (SplitRole::HeldOut, SplitRole::MinedGeneration(_))
+                    | (SplitRole::ControlArm(_), SplitRole::HeldOut)
+                    | (SplitRole::HeldOut, SplitRole::ControlArm(_)) => {
                         *leakage_channel_counts.entry(*channel).or_insert(0) += 1;
-                        held_out_leaked_records.insert((a, lid.clone()));
-                        held_out_leaked_records.insert((b, rid.clone()));
+                        held_out_leaked_records.insert((ls.clone(), lid.clone()));
+                        held_out_leaked_records.insert((rs.clone(), rid.clone()));
                         held_out_leaks.push(HeldOutLeakViolation {
                             channel: *channel,
                             key: key.clone(),
-                            left_split: a,
+                            left_split: ls.clone(),
                             left_record_id: lid.clone(),
-                            right_split: b,
+                            right_split: rs.clone(),
                             right_record_id: rid.clone(),
                         });
+                    }
+                    (SplitRole::MinedGeneration(g), SplitRole::ControlArm(c))
+                    | (SplitRole::ControlArm(c), SplitRole::MinedGeneration(g)) => {
+                        // Control arms (e.g. `frozen_G0`, `placebo_*`) run matched-budget search
+                        // on the same DEV prompts as mined generations; record for transparency
+                        // without triggering `E_LINEAGE_CROSS_GEN_OVERLAP`.
+                        *control_shared_gen_overlaps
+                            .entry(c.clone())
+                            .or_default()
+                            .entry(g.label())
+                            .or_insert(0) += 1;
+                    }
+                    (SplitRole::ControlArm(_), SplitRole::ControlArm(_)) => {
+                        // Distinct control arms may share matched-budget DEV prompts cleanly.
                     }
                 }
             }
@@ -1320,8 +1599,7 @@ pub fn audit_multigen_lineage(
         if owners.len() <= 1 {
             continue;
         }
-        let entries: Vec<(LineageSplitKind, &String)> =
-            owners.iter().map(|(s, id)| (*s, id)).collect();
+        let entries: Vec<(&LineageSplitKind, &String)> = owners.iter().collect();
         for i in 0..entries.len() {
             for j in (i + 1)..entries.len() {
                 let (ls, lid) = entries[i];
@@ -1331,14 +1609,14 @@ pub fn audit_multigen_lineage(
                 if involves_lockbox {
                     let ch = LeakageChannel::LockboxFamily;
                     *leakage_channel_counts.entry(ch).or_insert(0) += 1;
-                    held_out_leaked_records.insert((ls, lid.clone()));
-                    held_out_leaked_records.insert((rs, rid.clone()));
+                    held_out_leaked_records.insert((ls.clone(), lid.clone()));
+                    held_out_leaked_records.insert((rs.clone(), rid.clone()));
                     let violation = HeldOutLeakViolation {
                         channel: ch,
                         key: fam.clone(),
-                        left_split: ls,
+                        left_split: ls.clone(),
                         left_record_id: lid.clone(),
-                        right_split: rs,
+                        right_split: rs.clone(),
                         right_record_id: rid.clone(),
                     };
                     if ls.is_held_out() && rs.is_held_out() {
@@ -1352,14 +1630,14 @@ pub fn audit_multigen_lineage(
                 {
                     let ch = LeakageChannel::HeldOutFamily;
                     *leakage_channel_counts.entry(ch).or_insert(0) += 1;
-                    held_out_leaked_records.insert((ls, lid.clone()));
-                    held_out_leaked_records.insert((rs, rid.clone()));
+                    held_out_leaked_records.insert((ls.clone(), lid.clone()));
+                    held_out_leaked_records.insert((rs.clone(), rid.clone()));
                     held_out_leaks.push(HeldOutLeakViolation {
                         channel: ch,
                         key: fam.clone(),
-                        left_split: ls,
+                        left_split: ls.clone(),
                         left_record_id: lid.clone(),
-                        right_split: rs,
+                        right_split: rs.clone(),
                         right_record_id: rid.clone(),
                     });
                 }
@@ -1368,10 +1646,10 @@ pub fn audit_multigen_lineage(
     }
 
     for row in &mut rows {
-        if held_out_leaked_records.contains(&(row.split, row.id.clone())) {
+        if held_out_leaked_records.contains(&(row.split.clone(), row.id.clone())) {
             row.held_out_leaked = true;
         }
-        if cross_gen_overlapped_records.contains(&(row.split, row.id.clone())) {
+        if cross_gen_overlapped_records.contains(&(row.split.clone(), row.id.clone())) {
             row.cross_generation_overlapped = true;
         }
     }
@@ -1449,6 +1727,46 @@ pub fn audit_multigen_lineage(
         });
     }
 
+    let mut control_arm_summaries: Vec<ControlArmAuditSummary> =
+        Vec::with_capacity(control_accs.len());
+    for (ctrl_id, acc) in control_accs {
+        let unique_recovery_family_counts: BTreeMap<String, usize> = acc
+            .unique_recovery_keys
+            .iter()
+            .map(|(fam, keys)| (fam.clone(), keys.len()))
+            .collect();
+        let total_unique_recoveries: usize = unique_recovery_family_counts.values().copied().sum();
+
+        let (dom_fam, dom_cnt) = dominant_entry(&acc.family_counts);
+        let dom_share_bps = share_bps(dom_cnt, acc.record_count);
+        let (dom_uniq_fam, dom_uniq_cnt) = dominant_entry(&unique_recovery_family_counts);
+        let dom_uniq_share_bps = share_bps(dom_uniq_cnt, total_unique_recoveries);
+        let shared_dev_overlap_with_generations = control_shared_gen_overlaps
+            .remove(&ctrl_id)
+            .unwrap_or_default();
+
+        control_arm_summaries.push(ControlArmAuditSummary {
+            control_arm: ctrl_id,
+            record_count: acc.record_count,
+            unique_content_sha256_count: acc.content_set.len(),
+            ssa_functions_extracted: acc.ssa_extracted,
+            unique_alpha_ssa_fingerprints: acc.alpha_set.len(),
+            within_arm_alpha_ssa_duplicates: acc.within_dups,
+            duplicate_rate_bps: share_bps(acc.dup_record_ids.len(), acc.record_count),
+            zero_teacher_verified_count: acc.zero_teacher_verified,
+            missing_teacher_calls_count: acc.missing_teacher_calls,
+            teacher_contamination_count: acc.teacher_contaminated,
+            distinct_families: acc.family_counts.len(),
+            dominant_family: dom_fam,
+            dominant_family_share_bps: dom_share_bps,
+            dominant_unique_family: dom_uniq_fam,
+            dominant_unique_family_share_bps: dom_uniq_share_bps,
+            family_counts: acc.family_counts,
+            unique_recovery_family_counts,
+            shared_dev_overlap_with_generations,
+        });
+    }
+
     let held_out_summaries: Vec<HeldOutSplitSummary> = held_out_accs
         .into_iter()
         .map(|(split, acc)| HeldOutSplitSummary {
@@ -1467,7 +1785,8 @@ pub fn audit_multigen_lineage(
     let zero_cross_generation_overlap = cross_generation_overlaps.is_empty();
     let zero_teacher_contamination = teacher_contaminations.is_empty();
     let family_imbalance_flagged = !family_imbalance_flags.is_empty();
-    let has_within_gen_dups = !within_generation_ssa_duplicates.is_empty();
+    let has_within_arm_dups = !within_generation_ssa_duplicates.is_empty()
+        || !within_control_arm_ssa_duplicates.is_empty();
 
     let mut violation_codes: Vec<ViolationCode> = Vec::new();
     if !zero_held_out_leakage {
@@ -1485,7 +1804,7 @@ pub fn audit_multigen_lineage(
     if family_imbalance_flagged && policy.fail_on_family_imbalance {
         violation_codes.push(ViolationCode::FamilyImbalance);
     }
-    if has_within_gen_dups && policy.fail_on_within_generation_duplicates {
+    if has_within_arm_dups && policy.fail_on_within_generation_duplicates {
         violation_codes.push(ViolationCode::AlphaSsaDuplicate);
     }
 
@@ -1527,6 +1846,7 @@ pub fn audit_multigen_lineage(
     let corpus_fingerprint_sha256 = sha256_hex(fp_lines.join("\n").as_bytes());
 
     let mined_generation_count = generation_summaries.len();
+    let control_arm_count = control_arm_summaries.len();
     let held_out_split_count = held_out_summaries.len();
     let total_records = rows.len();
 
@@ -1544,15 +1864,18 @@ pub fn audit_multigen_lineage(
         family_imbalance_flagged,
         total_records,
         mined_generation_count,
+        control_arm_count,
         held_out_split_count,
         sources: spec.sources.clone(),
         generation_summaries,
+        control_arm_summaries,
         held_out_summaries,
         leakage_channel_counts,
         held_out_leaks,
         cross_held_out_overlaps,
         cross_generation_overlaps,
         within_generation_ssa_duplicates,
+        within_control_arm_ssa_duplicates,
         teacher_contaminations,
         family_imbalance_flags,
         rows,
@@ -1650,6 +1973,37 @@ fn format_generation_summaries_json(summaries: &[GenerationAuditSummary]) -> Str
     format!("[{}]", items.join(",\n"))
 }
 
+fn format_control_arm_summaries_json(summaries: &[ControlArmAuditSummary]) -> String {
+    let items: Vec<String> = summaries
+        .iter()
+        .map(|c| {
+            format!(
+                "{{\"control_arm\":{},\"control_kind\":{},\"record_count\":{},\"unique_content_sha256_count\":{},\"ssa_functions_extracted\":{},\"unique_alpha_ssa_fingerprints\":{},\"within_arm_alpha_ssa_duplicates\":{},\"duplicate_rate_bps\":{},\"zero_teacher_verified_count\":{},\"missing_teacher_calls_count\":{},\"teacher_contamination_count\":{},\"distinct_families\":{},\"dominant_family\":{},\"dominant_family_share_bps\":{},\"dominant_unique_family\":{},\"dominant_unique_family_share_bps\":{},\"family_counts\":{},\"unique_recovery_family_counts\":{},\"shared_dev_overlap_with_generations\":{}}}",
+                quoted(c.control_arm.label()),
+                quoted(c.control_arm.kind().as_str()),
+                c.record_count,
+                c.unique_content_sha256_count,
+                c.ssa_functions_extracted,
+                c.unique_alpha_ssa_fingerprints,
+                c.within_arm_alpha_ssa_duplicates,
+                c.duplicate_rate_bps,
+                c.zero_teacher_verified_count,
+                c.missing_teacher_calls_count,
+                c.teacher_contamination_count,
+                c.distinct_families,
+                opt_quoted(c.dominant_family.as_deref()),
+                c.dominant_family_share_bps,
+                opt_quoted(c.dominant_unique_family.as_deref()),
+                c.dominant_unique_family_share_bps,
+                format_str_count_map(&c.family_counts),
+                format_str_count_map(&c.unique_recovery_family_counts),
+                format_str_count_map(&c.shared_dev_overlap_with_generations),
+            )
+        })
+        .collect();
+    format!("[{}]", items.join(",\n"))
+}
+
 fn format_held_out_summaries_json(summaries: &[HeldOutSplitSummary]) -> String {
     let items: Vec<String> = summaries
         .iter()
@@ -1719,6 +2073,23 @@ fn format_within_gen_dups_json(dups: &[WithinGenerationSsaDuplicate]) -> String 
             format!(
                 "{{\"generation\":{},\"canonical_record_id\":{},\"duplicate_record_id\":{},\"alpha_ssa_sha256\":{}}}",
                 quoted(&d.generation.label()),
+                quoted(&d.canonical_record_id),
+                quoted(&d.duplicate_record_id),
+                quoted(&d.alpha_ssa_sha256)
+            )
+        })
+        .collect();
+    format!("[{}]", items.join(",\n"))
+}
+
+fn format_within_control_arm_dups_json(dups: &[WithinControlArmSsaDuplicate]) -> String {
+    let items: Vec<String> = dups
+        .iter()
+        .map(|d| {
+            format!(
+                "{{\"control_arm\":{},\"control_kind\":{},\"canonical_record_id\":{},\"duplicate_record_id\":{},\"alpha_ssa_sha256\":{}}}",
+                quoted(d.control_arm.label()),
+                quoted(d.control_arm.kind().as_str()),
                 quoted(&d.canonical_record_id),
                 quoted(&d.duplicate_record_id),
                 quoted(&d.alpha_ssa_sha256)
@@ -2027,7 +2398,7 @@ pub fn parse_multigen_lineage_spec_json(input: &str) -> Result<MultigenLineageSp
 
 fn lineage_manifest_body_json(report: &MultigenLineageAuditReport) -> String {
     format!(
-        "{{\"schema\":{},\"package_version\":{},\"corpus_id\":{},\"policy\":{},\"verdict\":{},\"passed\":{},\"clean\":{},\"violation_codes\":{},\"zero_held_out_leakage\":{},\"held_out_leak_count\":{},\"zero_cross_held_out_overlap\":{},\"cross_held_out_overlap_count\":{},\"zero_cross_generation_overlap\":{},\"cross_generation_overlap_count\":{},\"within_generation_alpha_ssa_duplicate_count\":{},\"zero_teacher_contamination\":{},\"teacher_contamination_count\":{},\"family_imbalance_flagged\":{},\"family_imbalance_flag_count\":{},\"total_records\":{},\"mined_generation_count\":{},\"held_out_split_count\":{},\"sources\":{},\"generation_summaries\":{},\"held_out_summaries\":{},\"leakage_channel_counts\":{},\"held_out_leaks\":{},\"cross_held_out_overlaps\":{},\"cross_generation_overlaps\":{},\"within_generation_ssa_duplicates\":{},\"teacher_contaminations\":{},\"family_imbalance_flags\":{},\"corpus_fingerprint_sha256\":{}}}",
+        "{{\"schema\":{},\"package_version\":{},\"corpus_id\":{},\"policy\":{},\"verdict\":{},\"passed\":{},\"clean\":{},\"violation_codes\":{},\"zero_held_out_leakage\":{},\"held_out_leak_count\":{},\"zero_cross_held_out_overlap\":{},\"cross_held_out_overlap_count\":{},\"zero_cross_generation_overlap\":{},\"cross_generation_overlap_count\":{},\"within_generation_alpha_ssa_duplicate_count\":{},\"within_control_arm_alpha_ssa_duplicate_count\":{},\"zero_teacher_contamination\":{},\"teacher_contamination_count\":{},\"family_imbalance_flagged\":{},\"family_imbalance_flag_count\":{},\"total_records\":{},\"mined_generation_count\":{},\"control_arm_count\":{},\"held_out_split_count\":{},\"sources\":{},\"generation_summaries\":{},\"control_arm_summaries\":{},\"held_out_summaries\":{},\"leakage_channel_counts\":{},\"held_out_leaks\":{},\"cross_held_out_overlaps\":{},\"cross_generation_overlaps\":{},\"within_generation_ssa_duplicates\":{},\"within_control_arm_ssa_duplicates\":{},\"teacher_contaminations\":{},\"family_imbalance_flags\":{},\"corpus_fingerprint_sha256\":{}}}",
         quoted(MULTIGEN_MANIFEST_SCHEMA),
         quoted(env!("CARGO_PKG_VERSION")),
         quoted(&report.corpus_id),
@@ -2043,21 +2414,25 @@ fn lineage_manifest_body_json(report: &MultigenLineageAuditReport) -> String {
         report.zero_cross_generation_overlap,
         report.cross_generation_overlaps.len(),
         report.within_generation_ssa_duplicates.len(),
+        report.within_control_arm_ssa_duplicates.len(),
         report.zero_teacher_contamination,
         report.teacher_contaminations.len(),
         report.family_imbalance_flagged,
         report.family_imbalance_flags.len(),
         report.total_records,
         report.mined_generation_count,
+        report.control_arm_count,
         report.held_out_split_count,
         format_sources_json(&report.sources),
         format_generation_summaries_json(&report.generation_summaries),
+        format_control_arm_summaries_json(&report.control_arm_summaries),
         format_held_out_summaries_json(&report.held_out_summaries),
         format_channel_counts_json(&report.leakage_channel_counts),
         format_held_out_leaks_json(&report.held_out_leaks),
         format_cross_held_out_json(&report.cross_held_out_overlaps),
         format_cross_gen_overlaps_json(&report.cross_generation_overlaps),
         format_within_gen_dups_json(&report.within_generation_ssa_duplicates),
+        format_within_control_arm_dups_json(&report.within_control_arm_ssa_duplicates),
         format_teacher_contaminations_json(&report.teacher_contaminations),
         format_family_imbalance_flags_json(&report.family_imbalance_flags),
         quoted(&report.corpus_fingerprint_sha256)
@@ -2104,7 +2479,7 @@ pub fn multigen_lineage_results_json(report: &MultigenLineageAuditReport) -> Str
         .collect();
 
     format!(
-        "{{\"schema\":{},\"package_version\":{},\"corpus_id\":{},\"policy\":{},\"verdict\":{},\"passed\":{},\"clean\":{},\"violation_codes\":{},\"zero_held_out_leakage\":{},\"held_out_leak_count\":{},\"zero_cross_held_out_overlap\":{},\"cross_held_out_overlap_count\":{},\"zero_cross_generation_overlap\":{},\"cross_generation_overlap_count\":{},\"within_generation_alpha_ssa_duplicate_count\":{},\"zero_teacher_contamination\":{},\"teacher_contamination_count\":{},\"family_imbalance_flagged\":{},\"family_imbalance_flag_count\":{},\"total_records\":{},\"sources\":{},\"generation_summaries\":{},\"held_out_summaries\":{},\"leakage_channel_counts\":{},\"held_out_leaks\":{},\"cross_held_out_overlaps\":{},\"cross_generation_overlaps\":{},\"within_generation_ssa_duplicates\":{},\"teacher_contaminations\":{},\"family_imbalance_flags\":{},\"corpus_fingerprint_sha256\":{},\"manifest_sha256\":{},\"rows\":[{}]}}\n",
+        "{{\"schema\":{},\"package_version\":{},\"corpus_id\":{},\"policy\":{},\"verdict\":{},\"passed\":{},\"clean\":{},\"violation_codes\":{},\"zero_held_out_leakage\":{},\"held_out_leak_count\":{},\"zero_cross_held_out_overlap\":{},\"cross_held_out_overlap_count\":{},\"zero_cross_generation_overlap\":{},\"cross_generation_overlap_count\":{},\"within_generation_alpha_ssa_duplicate_count\":{},\"within_control_arm_alpha_ssa_duplicate_count\":{},\"zero_teacher_contamination\":{},\"teacher_contamination_count\":{},\"family_imbalance_flagged\":{},\"family_imbalance_flag_count\":{},\"total_records\":{},\"mined_generation_count\":{},\"control_arm_count\":{},\"held_out_split_count\":{},\"sources\":{},\"generation_summaries\":{},\"control_arm_summaries\":{},\"held_out_summaries\":{},\"leakage_channel_counts\":{},\"held_out_leaks\":{},\"cross_held_out_overlaps\":{},\"cross_generation_overlaps\":{},\"within_generation_ssa_duplicates\":{},\"within_control_arm_ssa_duplicates\":{},\"teacher_contaminations\":{},\"family_imbalance_flags\":{},\"corpus_fingerprint_sha256\":{},\"manifest_sha256\":{},\"rows\":[{}]}}\n",
         quoted(MULTIGEN_REPORT_SCHEMA),
         quoted(env!("CARGO_PKG_VERSION")),
         quoted(&report.corpus_id),
@@ -2120,19 +2495,25 @@ pub fn multigen_lineage_results_json(report: &MultigenLineageAuditReport) -> Str
         report.zero_cross_generation_overlap,
         report.cross_generation_overlaps.len(),
         report.within_generation_ssa_duplicates.len(),
+        report.within_control_arm_ssa_duplicates.len(),
         report.zero_teacher_contamination,
         report.teacher_contaminations.len(),
         report.family_imbalance_flagged,
         report.family_imbalance_flags.len(),
         report.total_records,
+        report.mined_generation_count,
+        report.control_arm_count,
+        report.held_out_split_count,
         format_sources_json(&report.sources),
         format_generation_summaries_json(&report.generation_summaries),
+        format_control_arm_summaries_json(&report.control_arm_summaries),
         format_held_out_summaries_json(&report.held_out_summaries),
         format_channel_counts_json(&report.leakage_channel_counts),
         format_held_out_leaks_json(&report.held_out_leaks),
         format_held_out_leaks_json(&report.cross_held_out_overlaps),
         format_cross_gen_overlaps_json(&report.cross_generation_overlaps),
         format_within_gen_dups_json(&report.within_generation_ssa_duplicates),
+        format_within_control_arm_dups_json(&report.within_control_arm_ssa_duplicates),
         format_teacher_contaminations_json(&report.teacher_contaminations),
         format_family_imbalance_flags_json(&report.family_imbalance_flags),
         quoted(&report.corpus_fingerprint_sha256),
@@ -2143,7 +2524,7 @@ pub fn multigen_lineage_results_json(report: &MultigenLineageAuditReport) -> Str
 
 pub fn multigen_lineage_summary_markdown(report: &MultigenLineageAuditReport) -> String {
     let mut text = format!(
-        "# Data Lab Multi-Generation Self-Distillation Lineage & Contamination Report\n\n- **Corpus ID:** `{}`\n- **Verdict:** `{}` (`passed = {}`, `clean = {}`)\n- **Held-Out Leakage Violations:** `{}` (`zero_held_out_leakage = {}`)\n- **Cross-Held-Out Overlap Violations:** `{}` (`zero_cross_held_out_overlap = {}`)\n- **Cross-Generation Overlap Violations:** `{}` (`zero_cross_generation_overlap = {}`)\n- **Within-Generation Alpha-SSA Duplicates:** `{}`\n- **Teacher Contamination (`teacher_calls != 0`):** `{}` (`zero_teacher_contamination = {}`)\n- **Family Imbalance Flags (`> {} bps`):** `{}`\n- **Total Records Audited:** `{}` (`{} mined generation(s)`, `{} held-out split(s)`)\n- **Corpus Fingerprint SHA-256:** `{}`\n- **Sealed Manifest SHA-256:** `{}`\n",
+        "# Data Lab Multi-Generation Self-Distillation Lineage & Contamination Report\n\n- **Corpus ID:** `{}`\n- **Verdict:** `{}` (`passed = {}`, `clean = {}`)\n- **Held-Out Leakage Violations:** `{}` (`zero_held_out_leakage = {}`)\n- **Cross-Held-Out Overlap Violations:** `{}` (`zero_cross_held_out_overlap = {}`)\n- **Cross-Generation Overlap Violations:** `{}` (`zero_cross_generation_overlap = {}`)\n- **Within-Generation Alpha-SSA Duplicates:** `{}`\n- **Within-Control-Arm Alpha-SSA Duplicates:** `{}`\n- **Teacher Contamination (`teacher_calls != 0`):** `{}` (`zero_teacher_contamination = {}`)\n- **Family Imbalance Flags (`> {} bps`):** `{}`\n- **Total Records Audited:** `{}` (`{} mined generation(s)`, `{} control arm(s)`, `{} held-out split(s)`)\n- **Corpus Fingerprint SHA-256:** `{}`\n- **Sealed Manifest SHA-256:** `{}`\n",
         report.corpus_id,
         report.verdict.as_str(),
         report.passed,
@@ -2155,12 +2536,14 @@ pub fn multigen_lineage_summary_markdown(report: &MultigenLineageAuditReport) ->
         report.cross_generation_overlaps.len(),
         report.zero_cross_generation_overlap,
         report.within_generation_ssa_duplicates.len(),
+        report.within_control_arm_ssa_duplicates.len(),
         report.teacher_contaminations.len(),
         report.zero_teacher_contamination,
         report.policy.max_family_share_bps,
         report.family_imbalance_flags.len(),
         report.total_records,
         report.mined_generation_count,
+        report.control_arm_count,
         report.held_out_split_count,
         report.corpus_fingerprint_sha256,
         report.manifest_sha256,
@@ -2183,6 +2566,37 @@ pub fn multigen_lineage_summary_markdown(report: &MultigenLineageAuditReport) ->
                 g.dominant_family_share_bps,
                 g.dominant_unique_family_share_bps,
                 g.family_imbalance_flagged
+            );
+        }
+    }
+
+    if !report.control_arm_summaries.is_empty() {
+        text.push_str("\n## Control Arms\n\n| Control Arm | Kind | Records | Unique Alpha-SSA | Within-Arm Dups | Teacher=0 Verified | Teacher Contam | Distinct Families | Dominant Family (Raw / Unique bps) | Shared DEV w/ Mined Gens (Allowed) |\n| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |\n");
+        for c in &report.control_arm_summaries {
+            let shared_desc = if c.shared_dev_overlap_with_generations.is_empty() {
+                "none".to_string()
+            } else {
+                c.shared_dev_overlap_with_generations
+                    .iter()
+                    .map(|(gen_label, count)| format!("{gen_label}:{count}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let _ = writeln!(
+                text,
+                "| {} | {} | {} | {} | {} | {} | {} | {} | {} ({} / {}) | {} |",
+                c.control_arm.label(),
+                c.control_arm.kind().as_str(),
+                c.record_count,
+                c.unique_alpha_ssa_fingerprints,
+                c.within_arm_alpha_ssa_duplicates,
+                c.zero_teacher_verified_count,
+                c.teacher_contamination_count,
+                c.distinct_families,
+                c.dominant_family.as_deref().unwrap_or("-"),
+                c.dominant_family_share_bps,
+                c.dominant_unique_family_share_bps,
+                shared_desc
             );
         }
     }
@@ -2283,6 +2697,21 @@ pub fn multigen_lineage_summary_markdown(report: &MultigenLineageAuditReport) ->
                 f.total_unique_recoveries,
                 f.dominant_unique_share_bps,
                 f.max_family_share_bps
+            );
+        }
+    }
+
+    if !report.within_control_arm_ssa_duplicates.is_empty() {
+        text.push_str("\n## Within-Control-Arm Alpha-SSA Duplicates\n\n");
+        for d in &report.within_control_arm_ssa_duplicates {
+            let _ = writeln!(
+                text,
+                "- `{}` (`{}`): `{}` duplicates `{}` on alpha-SSA `{}`",
+                d.control_arm.label(),
+                d.control_arm.kind().as_str(),
+                d.duplicate_record_id,
+                d.canonical_record_id,
+                d.alpha_ssa_sha256
             );
         }
     }
@@ -2555,5 +2984,269 @@ mod tests {
             .held_out_leaks
             .iter()
             .any(|v| v.channel == LeakageChannel::LockboxFamily));
+    }
+
+    #[test]
+    fn control_arm_id_parsing_accepts_valid_labels_and_rejects_malformed() {
+        let valid_cases = [
+            ("frozen_G0", ControlArmKind::Frozen, "frozen_G0"),
+            ("frozen_g0_fork", ControlArmKind::Frozen, "frozen_g0_fork"),
+            ("frozen-g0", ControlArmKind::Frozen, "frozen-g0"),
+            ("placebo", ControlArmKind::Placebo, "placebo"),
+            (
+                "placebo_shuffled",
+                ControlArmKind::Placebo,
+                "placebo_shuffled",
+            ),
+            (
+                "placebo_wrong_route",
+                ControlArmKind::Placebo,
+                "placebo_wrong_route",
+            ),
+            (
+                "control_matched_budget",
+                ControlArmKind::Control,
+                "control_matched_budget",
+            ),
+            (
+                "ablation_no_router",
+                ControlArmKind::Ablation,
+                "ablation_no_router",
+            ),
+            ("baseline", ControlArmKind::Baseline, "baseline"),
+            ("baseline_g0", ControlArmKind::Baseline, "baseline_g0"),
+        ];
+        for (raw, expected_kind, expected_label) in valid_cases {
+            let parsed = ControlArmId::parse(raw)
+                .unwrap_or_else(|e| panic!("expected {raw:?} to parse: {e}"));
+            assert_eq!(parsed.kind(), expected_kind);
+            assert_eq!(parsed.label(), expected_label);
+            let split = LineageSplitKind::parse_training_arm(raw).unwrap();
+            assert_eq!(split, LineageSplitKind::ControlArm(parsed.clone()));
+            assert!(split.is_control_arm());
+            assert!(!split.is_held_out());
+            assert!(!split.is_mined_generation());
+            assert_eq!(LineageSplitKind::parse(raw).unwrap(), split);
+        }
+
+        let invalid_control_cases = [
+            "",
+            "   ",
+            "G0",
+            "G1",
+            "G65",
+            "frozen",
+            "frozen_",
+            "frozen-",
+            "control",
+            "control_",
+            "ablation",
+            "placebo__dup",
+            "placebo_-bad",
+            "_frozen_G0",
+            "frozen_G0_",
+            "frozen_G0/bad",
+            "frozen G0",
+            "dev_guard",
+            "eval_confirm",
+            "lockbox",
+            "random_arm",
+        ];
+        for raw in invalid_control_cases {
+            assert!(
+                ControlArmId::parse(raw).is_err(),
+                "expected ControlArmId::parse({raw:?}) to fail"
+            );
+        }
+
+        // Held-out splits and malformed labels must be rejected by parse_training_arm.
+        for raw in ["G0", "G65", "dev_guard", "eval_confirm", "lockbox", "bad"] {
+            assert!(
+                LineageSplitKind::parse_training_arm(raw).is_err(),
+                "expected parse_training_arm({raw:?}) to fail"
+            );
+        }
+
+        let too_long = format!("control_{}", "a".repeat(MAX_CONTROL_ARM_LABEL_BYTES));
+        assert!(ControlArmId::parse(&too_long).is_err());
+    }
+
+    #[test]
+    fn control_arm_overlapping_mined_generation_passes_while_cross_gen_overlap_fails() {
+        let g1_jsonl = concat!(
+            r#"{"id":"g1-0","family":"fam_a","scope":"dev/g1_0.nssa","teacher_calls":0,"prompt":"Repair g1_0","initial_ssa":"fn g1_0(%a: i64) -> i64 {\n  %v = i64.add %a, 1\n  ret %v\n}"}"#,
+            "\n",
+            r#"{"id":"g1-1","family":"fam_b","scope":"dev/g1_1.nssa","teacher_calls":0,"prompt":"Repair g1_1","initial_ssa":"fn g1_1(%a: i64) -> i64 {\n  %v = i64.add %a, 2\n  ret %v\n}"}"#,
+            "\n"
+        );
+        let g2_jsonl = concat!(
+            r#"{"id":"g2-0","family":"fam_a","scope":"dev/g2_0.nssa","teacher_calls":0,"prompt":"Repair g2_0","initial_ssa":"fn g2_0(%a: i64) -> i64 {\n  %v = i64.xor %a, 3\n  ret %v\n}"}"#,
+            "\n",
+            r#"{"id":"g2-1","family":"fam_b","scope":"dev/g2_1.nssa","teacher_calls":0,"prompt":"Repair g2_1","initial_ssa":"fn g2_1(%a: i64) -> i64 {\n  %v = i64.xor %a, 4\n  ret %v\n}"}"#,
+            "\n"
+        );
+        // frozen_G0 and placebo_shuffled run matched-budget search on the exact same DEV tasks as G2!
+        let frozen_g0_jsonl = r#"{"id":"g2-0","family":"fam_a","scope":"dev/g2_0.nssa","teacher_calls":0,"prompt":"Repair g2_0","initial_ssa":"fn fg0_0(%x: i64) -> i64 {\n  %r = i64.xor %x, 3\n  ret %r\n}"}"#;
+        let placebo_jsonl = r#"{"id":"g2-0","family":"fam_a","scope":"dev/g2_0.nssa","teacher_calls":0,"prompt":"Repair g2_0","initial_ssa":"fn pl_0(%z: i64) -> i64 {\n  %k = i64.xor %z, 3\n  ret %k\n}"}"#;
+        let eval_confirm = r#"{"id":"evc-0","family":"fam_a","scope":"eval/0.nssa","initial_ssa":"fn evc_0(%a: i64) -> i64 {\n  %v = i64.mul %a, 11\n  ret %v\n}"}"#;
+
+        let s_g1 = LineageSplitKind::MinedGeneration(GenerationId::new(1).unwrap());
+        let s_g2 = LineageSplitKind::MinedGeneration(GenerationId::new(2).unwrap());
+        let s_fg0 = LineageSplitKind::ControlArm(ControlArmId::parse("frozen_G0").unwrap());
+        let s_pl = LineageSplitKind::ControlArm(ControlArmId::parse("placebo_shuffled").unwrap());
+
+        let (d1, mut recs) =
+            ingest_lineage_dataset_text("g1.jsonl", s_g1.clone(), g1_jsonl).unwrap();
+        let (d2, r2) = ingest_lineage_dataset_text("g2.jsonl", s_g2.clone(), g2_jsonl).unwrap();
+        let (df, rf) =
+            ingest_lineage_dataset_text("frozen_g0.jsonl", s_fg0.clone(), frozen_g0_jsonl).unwrap();
+        let (dp, rp) =
+            ingest_lineage_dataset_text("placebo.jsonl", s_pl.clone(), placebo_jsonl).unwrap();
+        let (de, re) = ingest_lineage_dataset_text(
+            "eval_confirm.jsonl",
+            LineageSplitKind::EvalConfirm,
+            eval_confirm,
+        )
+        .unwrap();
+        recs.extend(r2);
+        recs.extend(rf);
+        recs.extend(rp);
+        recs.extend(re);
+
+        let mut policy = LineageAuditPolicy::default_strict();
+        policy.require_explicit_teacher_calls = true;
+
+        let spec = MultigenLineageSpec {
+            corpus_id: "control-arm-clean".into(),
+            policy,
+            sources: vec![d1, d2, df, dp, de],
+            records: recs,
+        };
+        let report = audit_multigen_lineage(&spec).unwrap();
+        assert!(report.passed);
+        assert!(report.clean);
+        assert_eq!(report.verdict, AuditVerdict::Pass);
+        assert!(report.zero_cross_generation_overlap);
+        assert!(report.zero_held_out_leakage);
+        assert!(report.zero_teacher_contamination);
+        assert_eq!(report.mined_generation_count, 2);
+        assert_eq!(report.control_arm_count, 2);
+        assert_eq!(report.control_arm_summaries.len(), 2);
+
+        let fg0_summary = report
+            .control_arm_summaries
+            .iter()
+            .find(|c| c.control_arm.label() == "frozen_G0")
+            .unwrap();
+        assert_eq!(fg0_summary.control_arm.kind(), ControlArmKind::Frozen);
+        assert!(
+            fg0_summary
+                .shared_dev_overlap_with_generations
+                .get("G2")
+                .copied()
+                .unwrap_or(0)
+                > 0
+        );
+
+        // Spec with control arms must roundtrip deterministically through inputs.json.
+        let serialized = multigen_lineage_input_json(&spec);
+        let reparsed = parse_multigen_lineage_spec_json(&serialized).unwrap();
+        assert_eq!(spec, reparsed);
+        let report2 = audit_multigen_lineage(&reparsed).unwrap();
+        assert_eq!(report.manifest_sha256, report2.manifest_sha256);
+
+        // Now inject an overlap between G1 and G2 while frozen_G0 is still present:
+        // G1 vs G2 MUST still fail closed with E_LINEAGE_CROSS_GEN_OVERLAP!
+        let g2_overlap_jsonl = r#"{"id":"g2-dup-g1","family":"fam_b","scope":"dev/g2_dup.nssa","teacher_calls":0,"initial_ssa":"fn g2_copy(%z: i64) -> i64 {\n  %w = i64.add %z, 1\n  ret %w\n}"}"#;
+        let (d2_dup, r2_dup) =
+            ingest_lineage_dataset_text("g2_dup.jsonl", s_g2, g2_overlap_jsonl).unwrap();
+        let mut bad_spec = spec;
+        bad_spec.sources.push(d2_dup);
+        bad_spec.records.extend(r2_dup);
+
+        let bad_report = audit_multigen_lineage(&bad_spec).unwrap();
+        assert!(!bad_report.passed);
+        assert_eq!(bad_report.verdict, AuditVerdict::FailClosed);
+        assert!(!bad_report.zero_cross_generation_overlap);
+        assert!(bad_report
+            .violation_codes
+            .contains(&ViolationCode::CrossGenerationOverlap));
+        assert_eq!(bad_report.cross_generation_overlaps.len(), 1);
+    }
+
+    #[test]
+    fn control_arm_held_out_leakage_teacher_contamination_and_within_arm_dups_are_caught() {
+        let g1 = r#"{"id":"g1-0","family":"fam_a","scope":"dev/g1_0.nssa","teacher_calls":0,"initial_ssa":"fn g1_0(%a: i64) -> i64 {\n  %v = i64.add %a, 5\n  ret %v\n}"}"#;
+        // frozen_G0 has:
+        // 1) alpha-SSA leak with eval_confirm
+        // 2) LockboxFamily leak with lockbox
+        // 3) teacher_calls=1 contamination
+        // 4) missing teacher_calls under require_explicit_teacher_calls=true
+        // 5) within-arm alpha-SSA duplicate
+        let frozen_g0 = concat!(
+            r#"{"id":"fg0-leak","family":"fam_lb","scope":"ctrl/0.nssa","teacher_calls":1,"initial_ssa":"fn fg0_a(%a: i64) -> i64 {\n  %v = i64.mul %a, 29\n  ret %v\n}"}"#,
+            "\n",
+            r#"{"id":"fg0-dup","family":"fam_a","scope":"ctrl/1.nssa","initial_ssa":"fn fg0_a_renamed(%x: i64) -> i64 {\n  %r = i64.mul %x, 29\n  ret %r\n}"}"#,
+            "\n"
+        );
+        let eval_confirm = r#"{"id":"evc-0","family":"fam_a","scope":"eval/0.nssa","initial_ssa":"fn evc_a(%z: i64) -> i64 {\n  %k = i64.mul %z, 29\n  ret %k\n}"}"#;
+        let lockbox = r#"{"tasks":[{"id":"lb-0","family":"fam_lb","scope":"lb/0.nssa","initial_ssa":"fn lb_0(%a: i64) -> i64 {\n  %v = i64.not %a\n  ret %v\n}"}]}"#;
+
+        let s_g1 = LineageSplitKind::MinedGeneration(GenerationId::new(1).unwrap());
+        let s_fg0 = LineageSplitKind::ControlArm(ControlArmId::parse("frozen_G0").unwrap());
+        let (d1, mut recs) = ingest_lineage_dataset_text("g1.jsonl", s_g1, g1).unwrap();
+        let (df, rf) = ingest_lineage_dataset_text("fg0.jsonl", s_fg0, frozen_g0).unwrap();
+        let (de, re) = ingest_lineage_dataset_text(
+            "eval_confirm.jsonl",
+            LineageSplitKind::EvalConfirm,
+            eval_confirm,
+        )
+        .unwrap();
+        let (dl, rl) =
+            ingest_lineage_dataset_text("lockbox.json", LineageSplitKind::Lockbox, lockbox)
+                .unwrap();
+        recs.extend(rf);
+        recs.extend(re);
+        recs.extend(rl);
+
+        let mut policy = LineageAuditPolicy::default_strict();
+        policy.require_explicit_teacher_calls = true;
+        policy.fail_on_within_generation_duplicates = true;
+
+        let report = audit_multigen_lineage(&MultigenLineageSpec {
+            corpus_id: "control-arm-violations".into(),
+            policy,
+            sources: vec![d1, df, de, dl],
+            records: recs,
+        })
+        .unwrap();
+
+        assert!(!report.passed);
+        assert_eq!(report.verdict, AuditVerdict::FailClosed);
+        assert!(!report.zero_held_out_leakage);
+        assert!(!report.zero_teacher_contamination);
+        assert!(report
+            .violation_codes
+            .contains(&ViolationCode::HeldOutLeakage));
+        assert!(report
+            .violation_codes
+            .contains(&ViolationCode::TeacherContamination));
+        assert!(report
+            .violation_codes
+            .contains(&ViolationCode::AlphaSsaDuplicate));
+        assert!(report
+            .held_out_leaks
+            .iter()
+            .any(|v| v.channel == LeakageChannel::AlphaSsaSha256));
+        assert!(report
+            .held_out_leaks
+            .iter()
+            .any(|v| v.channel == LeakageChannel::LockboxFamily));
+        assert_eq!(report.teacher_contaminations.len(), 2);
+        assert_eq!(report.within_control_arm_ssa_duplicates.len(), 1);
+        assert_eq!(
+            report.within_control_arm_ssa_duplicates[0].duplicate_record_id,
+            "fg0-dup"
+        );
     }
 }
