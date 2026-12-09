@@ -428,6 +428,27 @@ pub fn fmt_opt_u64(value: Option<u64>) -> String {
     value.map_or_else(|| "null".into(), |n| n.to_string())
 }
 
+pub fn parse_string_list(arr: &[JsonValue], what: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::with_capacity(arr.len());
+    for (idx, item) in arr.iter().enumerate() {
+        match item {
+            JsonValue::String(s) => out.push(s.clone()),
+            _ => return Err(format!("{what}[{idx}] must be a string")),
+        }
+    }
+    Ok(out)
+}
+
+pub fn req_str_array(obj: &JsonObject, key: &str, what: &str) -> Result<Vec<String>, String> {
+    let arr = req_array(obj, key, what)?;
+    parse_string_list(arr, &format!("{what}.{key}"))
+}
+
+pub fn fmt_str_array(items: &[String]) -> String {
+    let parts: Vec<String> = items.iter().map(|s| quoted(s)).collect();
+    format!("[{}]", parts.join(","))
+}
+
 pub fn fmt_opt_i64(value: Option<i64>) -> String {
     value.map_or_else(|| "null".into(), |n| n.to_string())
 }

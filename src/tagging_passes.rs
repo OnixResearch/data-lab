@@ -18,7 +18,7 @@ use std::fmt::Write as FmtWrite;
 
 use crate::json::{
     as_object, fmt_opt_i64, fmt_opt_u64, opt_quoted, opt_str, opt_u64, parse_json, quoted,
-    reject_unknown_keys, req_array, req_bool, req_object, req_str, req_u64, JsonObject, JsonValue,
+    reject_unknown_keys, req_array, req_bool, req_object, req_str, req_u64,
 };
 use crate::rsi_splits::is_sha256_hex;
 use crate::sha256::sha256_hex;
@@ -306,17 +306,7 @@ pub fn compute_tagging_item_sha256(item_id: &str, item_text: &str) -> String {
     sha256_hex(payload.as_bytes())
 }
 
-fn parse_str_array(obj: &JsonObject, key: &str, what: &str) -> Result<Vec<String>, String> {
-    let arr = req_array(obj, key, what)?;
-    let mut out = Vec::with_capacity(arr.len());
-    for (i, v) in arr.iter().enumerate() {
-        match v {
-            JsonValue::String(s) => out.push(s.clone()),
-            _ => return Err(format!("{what}.{key}[{i}] must be a string")),
-        }
-    }
-    Ok(out)
-}
+use crate::json::req_str_array as parse_str_array;
 
 pub fn validate_tagging_passes_spec(spec: &TaggingPassesSpec) -> Result<(), String> {
     if !bounded(&spec.experiment_id)
@@ -775,16 +765,8 @@ pub fn compare_tagging_passes(spec: &TaggingPassesSpec) -> Result<TaggingPassesR
         } else {
             Some(((exact_match_items as u64) * 10_000) / (evaluated_items as u64))
         };
-        let precision_bps = if tp + fp == 0 {
-            None
-        } else {
-            Some((tp * 10_000) / (tp + fp))
-        };
-        let recall_bps = if tp + fn_count == 0 {
-            None
-        } else {
-            Some((tp * 10_000) / (tp + fn_count))
-        };
+        let precision_bps = (tp * 10_000).checked_div(tp + fp);
+        let recall_bps = (tp * 10_000).checked_div(tp + fn_count);
         let f1_bps = match (precision_bps, recall_bps) {
             (Some(p), Some(r)) if p + r > 0 => Some((2 * p * r) / (p + r)),
             (Some(0), Some(0)) => Some(0),

@@ -249,12 +249,7 @@ pub fn is_sha256_hex(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn validate_opt_cost(value: Option<u64>, field: &str) -> Result<(), String> {
-    if value.is_some_and(|v| v > MAX_COST_UNITS) {
-        return Err(format!("{field} exceeds maximum bound ({MAX_COST_UNITS})"));
-    }
-    Ok(())
-}
+use crate::cohorts::validate_opt_cost;
 
 pub fn validate_rsi_split_manifest(manifest: &RsiSplitManifest) -> Result<(), String> {
     for (label, value) in [

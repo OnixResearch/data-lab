@@ -292,11 +292,9 @@ pub struct PairedRunOutcome {
 
 impl PairedRunOutcome {
     pub fn pass_rate_bps(&self) -> u64 {
-        if self.planned == 0 {
-            0
-        } else {
-            (self.passed * 10_000) / self.planned
-        }
+        (self.passed * 10_000)
+            .checked_div(self.planned)
+            .unwrap_or(0)
     }
 }
 
@@ -1315,11 +1313,7 @@ fn aggregate_cohorts(
 }
 
 fn agg_pass_rate_bps(agg: &CohortAgg) -> u64 {
-    if agg.planned == 0 {
-        0
-    } else {
-        (agg.passed * 10_000) / agg.planned
-    }
+    (agg.passed * 10_000).checked_div(agg.planned).unwrap_or(0)
 }
 
 pub fn evaluate_rollout_chaining(
@@ -1382,11 +1376,9 @@ pub fn evaluate_rollout_chaining(
         } else {
             ((trained_in_band as u64) * 10_000) / (trained_total_count as u64)
         };
-        let effective_band_rollout_yield_bps = if actual_total_rollouts == 0 {
-            0
-        } else {
-            (exec.in_band_train_rollouts * 10_000) / actual_total_rollouts
-        };
+        let effective_band_rollout_yield_bps = (exec.in_band_train_rollouts * 10_000)
+            .checked_div(actual_total_rollouts)
+            .unwrap_or(0);
 
         let chains_in_target_band = exec
             .formed_chains
@@ -1490,16 +1482,10 @@ pub fn evaluate_rollout_chaining(
             });
         }
 
-        let rollouts_per_transfer_pass_milli = if transfer_passes_total == 0 {
-            None
-        } else {
-            Some((actual_total_rollouts * 1_000) / transfer_passes_total)
-        };
-        let label_units_per_transfer_pass_milli = if transfer_passes_total == 0 {
-            None
-        } else {
-            Some((actual_total_label_units * 1_000) / transfer_passes_total)
-        };
+        let rollouts_per_transfer_pass_milli =
+            (actual_total_rollouts * 1_000).checked_div(transfer_passes_total);
+        let label_units_per_transfer_pass_milli =
+            (actual_total_label_units * 1_000).checked_div(transfer_passes_total);
 
         // Strict verdict precedence:
         // 1. Hidden calibration-budget cheating check
@@ -1608,26 +1594,8 @@ fn parse_bool_array(arr: &[JsonValue], what: &str) -> Result<Vec<bool>, String> 
     Ok(out)
 }
 
-fn parse_str_array(arr: &[JsonValue], what: &str) -> Result<Vec<String>, String> {
-    let mut out = Vec::with_capacity(arr.len());
-    for (idx, item) in arr.iter().enumerate() {
-        match item {
-            JsonValue::String(s) => out.push(s.clone()),
-            _ => return Err(format!("{what}[{idx}] must be a string")),
-        }
-    }
-    Ok(out)
-}
-
-fn parse_cost_measurement(obj: &JsonObject, what: &str) -> Result<CostMeasurement, String> {
-    reject_unknown_keys(obj, &["amount", "status", "unit", "attribution"], what)?;
-    Ok(CostMeasurement {
-        amount: opt_u64(obj, "amount", what)?,
-        status: CostStatus::parse(&req_str(obj, "status", what)?)?,
-        unit: req_str(obj, "unit", what)?,
-        attribution: req_str(obj, "attribution", what)?,
-    })
-}
+use crate::cost_accounting::parse_cost_measurement;
+use crate::json::parse_string_list as parse_str_array;
 
 fn parse_six_dim_costs(obj: &JsonObject, what: &str) -> Result<ChainingSixDimCosts, String> {
     reject_unknown_keys(

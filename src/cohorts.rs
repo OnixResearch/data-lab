@@ -432,7 +432,7 @@ fn bounded(value: &str) -> bool {
     !value.is_empty() && value.len() <= MAX_FIELD_BYTES
 }
 
-fn validate_opt_cost(value: Option<u64>, label: &str) -> Result<(), String> {
+pub(crate) fn validate_opt_cost(value: Option<u64>, label: &str) -> Result<(), String> {
     if value.is_some_and(|v| v > MAX_COST_UNITS) {
         return Err(format!("{label} exceeds maximum bound ({MAX_COST_UNITS})"));
     }
@@ -1394,7 +1394,7 @@ pub fn target_cohort_results_json(result: &TargetCohortComparisonResult) -> Stri
     ) + "\n"
 }
 
-fn fmt_bps(bps: Option<u64>) -> String {
+pub(crate) fn fmt_bps(bps: Option<u64>) -> String {
     match bps {
         Some(v) => format!("{}.{:02}%", v / 100, v % 100),
         None => "n/a".into(),

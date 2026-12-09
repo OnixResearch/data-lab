@@ -1377,15 +1377,7 @@ pub fn compare_ontoaxiom(spec: &OntoAxiomSpec) -> Result<OntoAxiomReport, String
     })
 }
 
-fn parse_cost_measurement(obj: &JsonObject, what: &str) -> Result<CostMeasurement, String> {
-    reject_unknown_keys(obj, &["amount", "status", "unit", "attribution"], what)?;
-    Ok(CostMeasurement {
-        amount: opt_u64(obj, "amount", what)?,
-        status: CostStatus::parse(&req_str(obj, "status", what)?)?,
-        unit: req_str(obj, "unit", what)?,
-        attribution: req_str(obj, "attribution", what)?,
-    })
-}
+use crate::cost_accounting::parse_cost_measurement;
 
 fn parse_six_dim_costs(obj: &JsonObject, what: &str) -> Result<OntoAxiomSixDimCosts, String> {
     reject_unknown_keys(

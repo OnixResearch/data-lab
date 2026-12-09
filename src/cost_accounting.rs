@@ -13,8 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as FmtWrite;
 
 use crate::json::{
-    as_object, fmt_opt_u64, opt_quoted, opt_u64, parse_json, quoted, reject_unknown_keys,
-    req_array, req_object, req_str, req_u64, JsonObject, JsonValue,
+    as_object, fmt_opt_u64, fmt_str_array, opt_quoted, opt_u64, parse_json, parse_string_list,
+    quoted, reject_unknown_keys, req_array, req_object, req_str, req_u64, JsonObject, JsonValue,
 };
 use crate::rsi_splits::is_sha256_hex;
 
@@ -881,7 +881,7 @@ pub fn account_experience_costs(
     })
 }
 
-fn parse_measurement(obj: &JsonObject, what: &str) -> Result<CostMeasurement, String> {
+pub fn parse_cost_measurement(obj: &JsonObject, what: &str) -> Result<CostMeasurement, String> {
     reject_unknown_keys(obj, &["amount", "status", "unit", "attribution"], what)?;
     Ok(CostMeasurement {
         amount: opt_u64(obj, "amount", what)?,
@@ -891,15 +891,27 @@ fn parse_measurement(obj: &JsonObject, what: &str) -> Result<CostMeasurement, St
     })
 }
 
-fn parse_string_list(arr: &[JsonValue], what: &str) -> Result<Vec<String>, String> {
-    let mut out = Vec::with_capacity(arr.len());
-    for (idx, item) in arr.iter().enumerate() {
-        match item {
-            JsonValue::String(s) => out.push(s.clone()),
-            _ => return Err(format!("{what}[{idx}] must be a string")),
-        }
-    }
-    Ok(out)
+pub fn parse_validated_cost_measurement(
+    obj: &JsonObject,
+    what: &str,
+) -> Result<CostMeasurement, String> {
+    let m = parse_cost_measurement(obj, what)?;
+    m.validate(what)?;
+    Ok(m)
+}
+
+pub fn cost_measurement_json(m: &CostMeasurement) -> String {
+    format!(
+        "{{\"amount\":{},\"status\":{},\"unit\":{},\"attribution\":{}}}",
+        fmt_opt_u64(m.amount),
+        quoted(m.status.name()),
+        quoted(&m.unit),
+        quoted(&m.attribution),
+    )
+}
+
+fn parse_measurement(obj: &JsonObject, what: &str) -> Result<CostMeasurement, String> {
+    parse_cost_measurement(obj, what)
 }
 
 pub fn parse_cost_accounting_json(input: &str) -> Result<ExperienceCostAccountingSpec, String> {
@@ -1130,18 +1142,7 @@ pub fn parse_cost_accounting_json(input: &str) -> Result<ExperienceCostAccountin
 }
 
 fn measurement_json(m: &CostMeasurement) -> String {
-    format!(
-        "{{\"amount\":{},\"status\":{},\"unit\":{},\"attribution\":{}}}",
-        fmt_opt_u64(m.amount),
-        quoted(m.status.name()),
-        quoted(&m.unit),
-        quoted(&m.attribution),
-    )
-}
-
-fn fmt_str_array(items: &[String]) -> String {
-    let parts: Vec<String> = items.iter().map(|s| quoted(s)).collect();
-    format!("[{}]", parts.join(","))
+    cost_measurement_json(m)
 }
 
 pub fn cost_accounting_input_json(spec: &ExperienceCostAccountingSpec) -> String {

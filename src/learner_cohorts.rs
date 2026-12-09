@@ -15,7 +15,7 @@ use std::fmt::Write as FmtWrite;
 use crate::cohorts::{OutcomeSourceStatus, RatioMetric};
 use crate::json::{
     as_object, fmt_opt_i64, fmt_opt_u64, opt_quoted, opt_str, opt_u64, parse_json, quoted,
-    reject_unknown_keys, req_array, req_bool, req_object, req_str, req_u64, JsonObject, JsonValue,
+    reject_unknown_keys, req_array, req_bool, req_object, req_str, req_u64, JsonObject,
 };
 use crate::rsi_splits::is_sha256_hex;
 
@@ -1053,16 +1053,7 @@ fn parse_budgets(obj: &JsonObject, what: &str) -> Result<MatchedBudgets, String>
     })
 }
 
-fn parse_string_list(arr: &[JsonValue], what: &str) -> Result<Vec<String>, String> {
-    let mut out = Vec::with_capacity(arr.len());
-    for (idx, item) in arr.iter().enumerate() {
-        match item {
-            JsonValue::String(s) => out.push(s.clone()),
-            _ => return Err(format!("{what}[{idx}] must be a string")),
-        }
-    }
-    Ok(out)
-}
+use crate::json::parse_string_list;
 
 pub fn parse_learner_cohort_comparison_json(
     input: &str,
@@ -1332,10 +1323,7 @@ pub fn parse_learner_cohort_comparison_json(
     Ok(spec)
 }
 
-fn fmt_str_array(items: &[String]) -> String {
-    let parts: Vec<String> = items.iter().map(|s| quoted(s)).collect();
-    format!("[{}]", parts.join(","))
-}
+use crate::json::fmt_str_array;
 
 fn budgets_json(b: &MatchedBudgets) -> String {
     format!(

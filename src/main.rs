@@ -256,157 +256,58 @@ fn parse_optional_input_and_out(
     Ok((input, out_path))
 }
 
+fn parse_standard_input_command(command: &str, rest: &[String]) -> Result<Option<Command>, String> {
+    if command == "audit-rsi-splits" {
+        let (manifest, out) = parse_optional_input_and_out(
+            rest,
+            "--manifest",
+            "audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY",
+        )?;
+        return Ok(Some(Command::AuditRsiSplits { manifest, out }));
+    }
+    let build: fn(Option<PathBuf>, PathBuf) -> Command = match command {
+        "compare-target-cohorts" => |input, out| Command::CompareTargetCohorts { input, out },
+        "compare-replay-policies" => |input, out| Command::CompareReplayPolicies { input, out },
+        "import-rsi-cohort" => |input, out| Command::ImportRsiCohort { input, out },
+        "compare-learner-cohorts" => |input, out| Command::CompareLearnerCohorts { input, out },
+        "account-experience-costs" => |input, out| Command::AccountExperienceCosts { input, out },
+        "qualify-equivalence-keys" => |input, out| Command::QualifyEquivalenceKeys { input, out },
+        "compare-hris-ontology" => |input, out| Command::CompareHrisOntology { input, out },
+        "compare-repo-survey" => |input, out| Command::CompareRepoSurvey { input, out },
+        "evaluate-drifting-distillation" => {
+            |input, out| Command::EvaluateDriftingDistillation { input, out }
+        }
+        "evaluate-selfplay-pretraining" => {
+            |input, out| Command::EvaluateSelfPlayPretraining { input, out }
+        }
+        "compare-relational-incontext" => {
+            |input, out| Command::CompareRelationalInContext { input, out }
+        }
+        "import-jev-decisions" => |input, out| Command::ImportJevDecisions { input, out },
+        "import-marin-mochi" => |input, out| Command::ImportMarinMochi { input, out },
+        "compare-tagging-passes" => |input, out| Command::CompareTaggingPasses { input, out },
+        "qualify-ssr" => |input, out| Command::QualifySsr { input, out },
+        "compare-rollout-chaining" => |input, out| Command::CompareRolloutChaining { input, out },
+        "compare-ontoaxiom" => |input, out| Command::CompareOntoaxiom { input, out },
+        _ => return Ok(None),
+    };
+    let usage = format!("{command} [--input FILE] --out NEW_DIRECTORY");
+    let (input, out) = parse_optional_input_and_out(rest, "--input", &usage)?;
+    Ok(Some(build(input, out)))
+}
+
 fn parse(args: &[String]) -> Result<Command, String> {
+    if let [command, rest @ ..] = args {
+        if let Some(cmd) = parse_standard_input_command(command, rest)? {
+            return Ok(cmd);
+        }
+    }
     match args {
         [arg] if arg == "--help" || arg == "-h" => Ok(Command::Help),
         [command, flag, path]
             if command == "benchmark" && flag == "--out" && valid_path_arg(path) =>
         {
             Ok(Command::Benchmark(PathBuf::from(path)))
-        }
-        [command, rest @ ..] if command == "audit-rsi-splits" => {
-            let (manifest, out) = parse_optional_input_and_out(
-                rest,
-                "--manifest",
-                "audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::AuditRsiSplits { manifest, out })
-        }
-        [command, rest @ ..] if command == "compare-target-cohorts" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "compare-target-cohorts [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::CompareTargetCohorts { input, out })
-        }
-        [command, rest @ ..] if command == "compare-replay-policies" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "compare-replay-policies [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::CompareReplayPolicies { input, out })
-        }
-        [command, rest @ ..] if command == "import-rsi-cohort" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "import-rsi-cohort [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::ImportRsiCohort { input, out })
-        }
-        [command, rest @ ..] if command == "compare-learner-cohorts" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::CompareLearnerCohorts { input, out })
-        }
-        [command, rest @ ..] if command == "account-experience-costs" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "account-experience-costs [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::AccountExperienceCosts { input, out })
-        }
-        [command, rest @ ..] if command == "qualify-equivalence-keys" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::QualifyEquivalenceKeys { input, out })
-        }
-        [command, rest @ ..] if command == "compare-hris-ontology" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "compare-hris-ontology [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::CompareHrisOntology { input, out })
-        }
-        [command, rest @ ..] if command == "compare-repo-survey" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "compare-repo-survey [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::CompareRepoSurvey { input, out })
-        }
-        [command, rest @ ..] if command == "evaluate-drifting-distillation" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::EvaluateDriftingDistillation { input, out })
-        }
-        [command, rest @ ..] if command == "evaluate-selfplay-pretraining" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::EvaluateSelfPlayPretraining { input, out })
-        }
-        [command, rest @ ..] if command == "compare-relational-incontext" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "compare-relational-incontext [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::CompareRelationalInContext { input, out })
-        }
-        [command, rest @ ..] if command == "import-jev-decisions" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "import-jev-decisions [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::ImportJevDecisions { input, out })
-        }
-        [command, rest @ ..] if command == "import-marin-mochi" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "import-marin-mochi [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::ImportMarinMochi { input, out })
-        }
-        [command, rest @ ..] if command == "compare-tagging-passes" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "compare-tagging-passes [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::CompareTaggingPasses { input, out })
-        }
-        [command, rest @ ..] if command == "qualify-ssr" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "qualify-ssr [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::QualifySsr { input, out })
-        }
-        [command, rest @ ..] if command == "compare-rollout-chaining" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::CompareRolloutChaining { input, out })
-        }
-        [command, rest @ ..] if command == "compare-ontoaxiom" => {
-            let (input, out) = parse_optional_input_and_out(
-                rest,
-                "--input",
-                "compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY",
-            )?;
-            Ok(Command::CompareOntoaxiom { input, out })
         }
         [command, rest @ ..] if command == "egglog-augment-and-parity-audit" => {
             let usage =
@@ -873,19 +774,14 @@ fn read_bounded_utf8(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("cannot read input file {}: {e}", path.display()))
 }
 
-fn publish_artifacts(
+fn publish_named_artifacts(
     path: &Path,
-    inputs: &str,
-    results: &str,
-    summary: &str,
+    files: &[(&str, &str)],
+    emit_complete: bool,
 ) -> Result<(), String> {
     fs::create_dir(path)
         .map_err(|e| format!("cannot create new output directory {}: {e}", path.display()))?;
-    for (name, content) in [
-        ("inputs.json", inputs),
-        ("results.json", results),
-        ("summary.md", summary),
-    ] {
+    for &(name, content) in files {
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -894,12 +790,31 @@ fn publish_artifacts(
         file.write_all(content.as_bytes())
             .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
     }
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path.join("COMPLETE"))
-        .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
+    if emit_complete {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path.join("COMPLETE"))
+            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
+    }
     Ok(())
+}
+
+fn publish_artifacts(
+    path: &Path,
+    inputs: &str,
+    results: &str,
+    summary: &str,
+) -> Result<(), String> {
+    publish_named_artifacts(
+        path,
+        &[
+            ("inputs.json", inputs),
+            ("results.json", results),
+            ("summary.md", summary),
+        ],
+        true,
+    )
 }
 
 fn benchmark(path: &Path) -> Result<String, String> {
@@ -1212,30 +1127,16 @@ fn publish_curation_artifacts(
     summary: &str,
     emit_complete: bool,
 ) -> Result<(), String> {
-    fs::create_dir(path)
-        .map_err(|e| format!("cannot create new output directory {}: {e}", path.display()))?;
-    for (name, content) in [
-        ("inputs.json", inputs),
-        ("results.json", results),
-        ("curation_manifest.json", manifest),
-        ("summary.md", summary),
-    ] {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path.join(name))
-            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
-        file.write_all(content.as_bytes())
-            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
-    }
-    if emit_complete {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path.join("COMPLETE"))
-            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
-    }
-    Ok(())
+    publish_named_artifacts(
+        path,
+        &[
+            ("inputs.json", inputs),
+            ("results.json", results),
+            ("curation_manifest.json", manifest),
+            ("summary.md", summary),
+        ],
+        emit_complete,
+    )
 }
 
 fn run_curate_noble_ssa_nwsp(
@@ -1323,30 +1224,16 @@ fn publish_lineage_artifacts(
     summary: &str,
     emit_complete: bool,
 ) -> Result<(), String> {
-    fs::create_dir(path)
-        .map_err(|e| format!("cannot create new output directory {}: {e}", path.display()))?;
-    for (name, content) in [
-        ("inputs.json", inputs),
-        ("results.json", results),
-        ("lineage_manifest.json", manifest),
-        ("summary.md", summary),
-    ] {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path.join(name))
-            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
-        file.write_all(content.as_bytes())
-            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
-    }
-    if emit_complete {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path.join("COMPLETE"))
-            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
-    }
-    Ok(())
+    publish_named_artifacts(
+        path,
+        &[
+            ("inputs.json", inputs),
+            ("results.json", results),
+            ("lineage_manifest.json", manifest),
+            ("summary.md", summary),
+        ],
+        emit_complete,
+    )
 }
 
 fn run_audit_multigen_lineage(
@@ -1492,30 +1379,16 @@ fn publish_theta_delta_artifacts(
     summary: &str,
     emit_complete: bool,
 ) -> Result<(), String> {
-    fs::create_dir(path)
-        .map_err(|e| format!("cannot create new output directory {}: {e}", path.display()))?;
-    for (name, content) in [
-        ("inputs.json", inputs),
-        ("results.json", results),
-        ("theta_delta_lineage_manifest.json", manifest),
-        ("summary.md", summary),
-    ] {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path.join(name))
-            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
-        file.write_all(content.as_bytes())
-            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
-    }
-    if emit_complete {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path.join("COMPLETE"))
-            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
-    }
-    Ok(())
+    publish_named_artifacts(
+        path,
+        &[
+            ("inputs.json", inputs),
+            ("results.json", results),
+            ("theta_delta_lineage_manifest.json", manifest),
+            ("summary.md", summary),
+        ],
+        emit_complete,
+    )
 }
 
 fn run_audit_theta_delta_lineage(

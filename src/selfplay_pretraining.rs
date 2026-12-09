@@ -16,8 +16,8 @@ use std::fmt::Write as FmtWrite;
 
 use crate::cost_accounting::{CostMeasurement, CostStatus};
 use crate::json::{
-    as_object, fmt_opt_i64, fmt_opt_u64, opt_u64, parse_json, quoted, reject_unknown_keys,
-    req_array, req_bool, req_object, req_str, req_u64, JsonObject, JsonValue,
+    as_object, fmt_opt_i64, fmt_opt_u64, parse_json, quoted, reject_unknown_keys, req_array,
+    req_bool, req_object, req_str, req_u64,
 };
 use crate::rsi_splits::is_sha256_hex;
 
@@ -224,11 +224,9 @@ pub struct SelfPlayHeldOutOutcome {
 
 impl SelfPlayHeldOutOutcome {
     pub fn pass_rate_bps(&self) -> u64 {
-        if self.planned == 0 {
-            0
-        } else {
-            (self.passed * 10_000) / self.planned
-        }
+        (self.passed * 10_000)
+            .checked_div(self.planned)
+            .unwrap_or(0)
     }
 }
 
@@ -541,15 +539,7 @@ pub fn evaluate_selfplay_pretraining(
         } else {
             None
         };
-        let cost_per_pass = if let Some(total) = exact_all_six {
-            if total_passed > 0 {
-                Some(total / total_passed)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        let cost_per_pass = exact_all_six.and_then(|total| total.checked_div(total_passed));
 
         let mut flagged_rounds = 0usize;
         let mut cur_streak = 0usize;
@@ -654,29 +644,8 @@ pub fn evaluate_selfplay_pretraining(
     })
 }
 
-fn parse_str_array(obj: &JsonObject, key: &str, what: &str) -> Result<Vec<String>, String> {
-    let arr = req_array(obj, key, what)?;
-    let mut out = Vec::with_capacity(arr.len());
-    for (i, v) in arr.iter().enumerate() {
-        match v {
-            JsonValue::String(s) => out.push(s.clone()),
-            _ => return Err(format!("{what}.{key}[{i}] must be a string")),
-        }
-    }
-    Ok(out)
-}
-
-fn parse_cost(obj: &JsonObject, what: &str) -> Result<CostMeasurement, String> {
-    reject_unknown_keys(obj, &["amount", "status", "unit", "attribution"], what)?;
-    let m = CostMeasurement {
-        amount: opt_u64(obj, "amount", what)?,
-        status: CostStatus::parse(&req_str(obj, "status", what)?)?,
-        unit: req_str(obj, "unit", what)?,
-        attribution: req_str(obj, "attribution", what)?,
-    };
-    m.validate(what)?;
-    Ok(m)
-}
+use crate::cost_accounting::parse_validated_cost_measurement as parse_cost;
+use crate::json::req_str_array as parse_str_array;
 
 pub fn parse_selfplay_pretraining_json(input: &str) -> Result<SelfPlayPretrainingSpec, String> {
     let root = parse_json(input)?;
@@ -947,26 +916,8 @@ pub fn parse_selfplay_pretraining_json(input: &str) -> Result<SelfPlayPretrainin
     Ok(spec)
 }
 
-fn cost_json(m: &CostMeasurement) -> String {
-    format!(
-        "{{\"amount\":{},\"status\":{},\"unit\":{},\"attribution\":{}}}",
-        fmt_opt_u64(m.amount),
-        quoted(m.status.name()),
-        quoted(&m.unit),
-        quoted(&m.attribution)
-    )
-}
-
-fn str_arr_json(items: &[String]) -> String {
-    format!(
-        "[{}]",
-        items
-            .iter()
-            .map(|s| quoted(s))
-            .collect::<Vec<_>>()
-            .join(",")
-    )
-}
+use crate::cost_accounting::cost_measurement_json as cost_json;
+use crate::json::fmt_str_array as str_arr_json;
 
 pub fn selfplay_pretraining_input_json(spec: &SelfPlayPretrainingSpec) -> String {
     let cohorts: Vec<String> = spec

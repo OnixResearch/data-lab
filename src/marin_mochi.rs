@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::json::{
     as_object, fmt_opt_u64, opt_quoted, opt_str, opt_u64, parse_json, quoted, reject_unknown_keys,
-    req_array, req_bool, req_object, req_str, req_u64, JsonObject, JsonValue,
+    req_array, req_bool, req_object, req_str, req_u64, JsonValue,
 };
 use crate::rsi_splits::is_sha256_hex;
 
@@ -250,17 +250,7 @@ pub struct MarinMochiImportReport {
     pub candidates: Vec<MarinCandidateReport>,
 }
 
-fn parse_str_array(obj: &JsonObject, key: &str, what: &str) -> Result<Vec<String>, String> {
-    let arr = req_array(obj, key, what)?;
-    let mut out = Vec::with_capacity(arr.len());
-    for (i, v) in arr.iter().enumerate() {
-        match v {
-            JsonValue::String(s) => out.push(s.clone()),
-            _ => return Err(format!("{what}.{key}[{i}] must be a string")),
-        }
-    }
-    Ok(out)
-}
+use crate::json::req_str_array as parse_str_array;
 
 pub fn validate_marin_mochi_spec(spec: &MarinMochiImportSpec) -> Result<(), String> {
     if !bounded(&spec.cohort_id)

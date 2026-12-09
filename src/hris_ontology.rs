@@ -17,7 +17,7 @@ use std::fmt::Write as FmtWrite;
 
 use crate::cost_accounting::{CostMeasurement, CostStatus};
 use crate::json::{
-    as_object, fmt_opt_i64, fmt_opt_u64, opt_quoted, opt_str, opt_u64, parse_json, quoted,
+    as_object, fmt_opt_i64, fmt_opt_u64, opt_quoted, opt_str, parse_json, quoted,
     reject_unknown_keys, req_array, req_bool, req_object, req_str, req_u64, JsonObject, JsonValue,
 };
 use crate::rsi_splits::is_sha256_hex;
@@ -1281,29 +1281,8 @@ pub fn compare_hris_ontology(spec: &HrisOntologySpec) -> Result<HrisOntologyRepo
     })
 }
 
-fn parse_str_array(obj: &JsonObject, key: &str, what: &str) -> Result<Vec<String>, String> {
-    let arr = req_array(obj, key, what)?;
-    let mut out = Vec::with_capacity(arr.len());
-    for (idx, item) in arr.iter().enumerate() {
-        match item {
-            JsonValue::String(s) => out.push(s.clone()),
-            _ => return Err(format!("{what}.{key}[{idx}] must be a string")),
-        }
-    }
-    Ok(out)
-}
-
-fn parse_cost_measurement(obj: &JsonObject, what: &str) -> Result<CostMeasurement, String> {
-    reject_unknown_keys(obj, &["amount", "status", "unit", "attribution"], what)?;
-    let m = CostMeasurement {
-        amount: opt_u64(obj, "amount", what)?,
-        status: CostStatus::parse(&req_str(obj, "status", what)?)?,
-        unit: req_str(obj, "unit", what)?,
-        attribution: req_str(obj, "attribution", what)?,
-    };
-    m.validate(what)?;
-    Ok(m)
-}
+use crate::cost_accounting::parse_validated_cost_measurement as parse_cost_measurement;
+use crate::json::req_str_array as parse_str_array;
 
 fn parse_resource_bounds(obj: &JsonObject, what: &str) -> Result<HrisResourceBounds, String> {
     reject_unknown_keys(
@@ -1767,15 +1746,7 @@ fn str_array_json(items: &[String]) -> String {
     format!("[{}]", parts.join(","))
 }
 
-fn cost_json(m: &CostMeasurement) -> String {
-    format!(
-        "{{\"amount\":{},\"status\":{},\"unit\":{},\"attribution\":{}}}",
-        fmt_opt_u64(m.amount),
-        quoted(m.status.name()),
-        quoted(&m.unit),
-        quoted(&m.attribution)
-    )
-}
+use crate::cost_accounting::cost_measurement_json as cost_json;
 
 fn bounds_json(b: &HrisResourceBounds) -> String {
     format!(

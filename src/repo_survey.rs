@@ -19,8 +19,8 @@ use std::fmt::Write as FmtWrite;
 
 use crate::cost_accounting::{CostMeasurement, CostStatus};
 use crate::json::{
-    as_object, fmt_opt_u64, opt_quoted, opt_str, opt_u64, parse_json, quoted, reject_unknown_keys,
-    req_array, req_bool, req_object, req_str, req_u64, JsonObject, JsonValue,
+    as_object, fmt_opt_u64, opt_quoted, opt_str, parse_json, quoted, reject_unknown_keys,
+    req_array, req_bool, req_object, req_str, req_u64, JsonValue,
 };
 use crate::rsi_splits::is_sha256_hex;
 use crate::sha256::sha256_hex;
@@ -858,17 +858,7 @@ pub fn compare_repo_survey(
     })
 }
 
-fn parse_cost_measurement(obj: &JsonObject, what: &str) -> Result<CostMeasurement, String> {
-    reject_unknown_keys(obj, &["amount", "status", "unit", "attribution"], what)?;
-    let m = CostMeasurement {
-        amount: opt_u64(obj, "amount", what)?,
-        status: CostStatus::parse(&req_str(obj, "status", what)?)?,
-        unit: req_str(obj, "unit", what)?,
-        attribution: req_str(obj, "attribution", what)?,
-    };
-    m.validate(what)?;
-    Ok(m)
-}
+use crate::cost_accounting::parse_validated_cost_measurement as parse_cost_measurement;
 
 pub fn parse_repo_survey_json(input: &str) -> Result<RepoHistorySurveySpec, String> {
     let root = parse_json(input)?;
@@ -1110,15 +1100,7 @@ pub fn parse_repo_survey_json(input: &str) -> Result<RepoHistorySurveySpec, Stri
     Ok(spec)
 }
 
-fn cost_json(m: &CostMeasurement) -> String {
-    format!(
-        "{{\"amount\":{},\"status\":{},\"unit\":{},\"attribution\":{}}}",
-        fmt_opt_u64(m.amount),
-        quoted(m.status.name()),
-        quoted(&m.unit),
-        quoted(&m.attribution)
-    )
-}
+use crate::cost_accounting::cost_measurement_json as cost_json;
 
 pub fn repo_survey_input_json(spec: &RepoHistorySurveySpec) -> String {
     let commits: Vec<String> = spec

@@ -18,7 +18,7 @@ use std::fmt::Write as FmtWrite;
 
 use crate::json::{
     as_object, fmt_opt_i64, fmt_opt_u64, opt_str, opt_u64, parse_json, quoted, reject_unknown_keys,
-    req_array, req_bool, req_object, req_str, req_u64, JsonObject, JsonValue,
+    req_array, req_bool, req_object, req_str, req_u64, JsonValue,
 };
 use crate::rsi_splits::is_sha256_hex;
 
@@ -600,17 +600,7 @@ pub fn compare_relational_incontext(
     })
 }
 
-fn parse_str_array(obj: &JsonObject, key: &str, what: &str) -> Result<Vec<String>, String> {
-    let arr = req_array(obj, key, what)?;
-    let mut out = Vec::with_capacity(arr.len());
-    for (i, v) in arr.iter().enumerate() {
-        match v {
-            JsonValue::String(s) => out.push(s.clone()),
-            _ => return Err(format!("{what}.{key}[{i}] must be a string")),
-        }
-    }
-    Ok(out)
-}
+use crate::json::req_str_array as parse_str_array;
 
 pub fn parse_star_rtj_json(input: &str) -> Result<StarRtjComparisonSpec, String> {
     let root = parse_json(input)?;
@@ -823,16 +813,7 @@ pub fn parse_star_rtj_json(input: &str) -> Result<StarRtjComparisonSpec, String>
     Ok(spec)
 }
 
-fn str_arr_json(items: &[String]) -> String {
-    format!(
-        "[{}]",
-        items
-            .iter()
-            .map(|s| quoted(s))
-            .collect::<Vec<_>>()
-            .join(",")
-    )
-}
+use crate::json::fmt_str_array as str_arr_json;
 
 fn u64_arr_json(items: &[u64]) -> String {
     format!(

@@ -17,8 +17,8 @@ use std::fmt::Write as FmtWrite;
 
 use crate::cost_accounting::{CostMeasurement, CostStatus};
 use crate::json::{
-    as_object, fmt_opt_i64, fmt_opt_u64, opt_u64, parse_json, quoted, reject_unknown_keys,
-    req_array, req_bool, req_object, req_str, req_u64, JsonObject, JsonValue,
+    as_object, fmt_opt_i64, fmt_opt_u64, parse_json, quoted, reject_unknown_keys, req_array,
+    req_bool, req_object, req_str, req_u64,
 };
 use crate::rsi_splits::is_sha256_hex;
 
@@ -230,11 +230,9 @@ pub struct DistillationCohortOutcome {
 
 impl DistillationCohortOutcome {
     pub fn pass_rate_bps(&self) -> u64 {
-        if self.planned == 0 {
-            0
-        } else {
-            (self.passed * 10_000) / self.planned
-        }
+        (self.passed * 10_000)
+            .checked_div(self.planned)
+            .unwrap_or(0)
     }
 }
 
@@ -574,11 +572,9 @@ pub fn evaluate_drifting_distillation(
         let definite_budget_exceeded = compute_floor > spec.budgets.compute_budget_units
             || !storage_within
             || eval_cost.is_some_and(|v| v > spec.budgets.evaluation_budget_units);
-        let compression_x100 = if arm.intermediate.storage_bytes_used == 0 {
-            0
-        } else {
-            (eligible_bytes * 100) / arm.intermediate.storage_bytes_used
-        };
+        let compression_x100 = (eligible_bytes * 100)
+            .checked_div(arm.intermediate.storage_bytes_used)
+            .unwrap_or(0);
         let coverage_bps =
             (arm.intermediate.covered_classes * 10_000) / arm.intermediate.total_eligible_classes;
 
@@ -658,29 +654,8 @@ pub fn evaluate_drifting_distillation(
     })
 }
 
-fn parse_str_array(obj: &JsonObject, key: &str, what: &str) -> Result<Vec<String>, String> {
-    let arr = req_array(obj, key, what)?;
-    let mut out = Vec::with_capacity(arr.len());
-    for (i, v) in arr.iter().enumerate() {
-        match v {
-            JsonValue::String(s) => out.push(s.clone()),
-            _ => return Err(format!("{what}.{key}[{i}] must be a string")),
-        }
-    }
-    Ok(out)
-}
-
-fn parse_cost(obj: &JsonObject, what: &str) -> Result<CostMeasurement, String> {
-    reject_unknown_keys(obj, &["amount", "status", "unit", "attribution"], what)?;
-    let m = CostMeasurement {
-        amount: opt_u64(obj, "amount", what)?,
-        status: CostStatus::parse(&req_str(obj, "status", what)?)?,
-        unit: req_str(obj, "unit", what)?,
-        attribution: req_str(obj, "attribution", what)?,
-    };
-    m.validate(what)?;
-    Ok(m)
-}
+use crate::cost_accounting::parse_validated_cost_measurement as parse_cost;
+use crate::json::req_str_array as parse_str_array;
 
 pub fn parse_drifting_distillation_json(input: &str) -> Result<DriftingDistillationSpec, String> {
     let root = parse_json(input)?;
@@ -940,26 +915,8 @@ pub fn parse_drifting_distillation_json(input: &str) -> Result<DriftingDistillat
     Ok(spec)
 }
 
-fn cost_json(m: &CostMeasurement) -> String {
-    format!(
-        "{{\"amount\":{},\"status\":{},\"unit\":{},\"attribution\":{}}}",
-        fmt_opt_u64(m.amount),
-        quoted(m.status.name()),
-        quoted(&m.unit),
-        quoted(&m.attribution)
-    )
-}
-
-fn str_arr_json(items: &[String]) -> String {
-    format!(
-        "[{}]",
-        items
-            .iter()
-            .map(|s| quoted(s))
-            .collect::<Vec<_>>()
-            .join(",")
-    )
-}
+use crate::cost_accounting::cost_measurement_json as cost_json;
+use crate::json::fmt_str_array as str_arr_json;
 
 pub fn drifting_distillation_input_json(spec: &DriftingDistillationSpec) -> String {
     let recs: Vec<String> = spec

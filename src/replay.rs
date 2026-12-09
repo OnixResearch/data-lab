@@ -746,12 +746,7 @@ fn bounded(value: &str) -> bool {
     !value.is_empty() && value.len() <= MAX_FIELD_BYTES && !value.chars().any(|c| c.is_control())
 }
 
-fn validate_opt_cost(value: Option<u64>, label: &str) -> Result<(), String> {
-    if value.is_some_and(|v| v > MAX_COST_UNITS) {
-        return Err(format!("{label} exceeds maximum bound ({MAX_COST_UNITS})"));
-    }
-    Ok(())
-}
+use crate::cohorts::validate_opt_cost;
 
 fn validate_row_cost(costs: &ReplayRowCost, label: &str) -> Result<(), String> {
     validate_opt_cost(costs.storage_units, &format!("{label}.storage_units"))?;
@@ -3029,12 +3024,7 @@ pub fn replay_policy_results_json(result: &ReplayPolicyComparisonResult) -> Stri
     )
 }
 
-fn fmt_bps(bps: Option<u64>) -> String {
-    match bps {
-        Some(v) => format!("{}.{:02}%", v / 100, v % 100),
-        None => "n/a".into(),
-    }
-}
+use crate::cohorts::fmt_bps;
 
 pub fn replay_policy_summary_markdown(result: &ReplayPolicyComparisonResult) -> String {
     let mut text = format!(

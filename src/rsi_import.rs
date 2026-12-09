@@ -12,7 +12,7 @@ use std::fmt::Write as FmtWrite;
 
 use crate::json::{
     as_object, fmt_opt_u64, opt_quoted, opt_str, opt_u64, parse_json, quoted, reject_unknown_keys,
-    req_array, req_bool, req_object, req_str, req_u64, JsonValue,
+    req_array, req_bool, req_object, req_str, req_u64,
 };
 use crate::rsi_splits::{is_sha256_hex, SplitRowCost};
 use crate::sha256::sha256_hex;
@@ -800,16 +800,7 @@ pub fn import_rsi_cohort(spec: &RsiCohortImportSpec) -> Result<RsiCohortImportRe
     })
 }
 
-fn parse_string_list(arr: &[JsonValue], what: &str) -> Result<Vec<String>, String> {
-    let mut out = Vec::with_capacity(arr.len());
-    for (idx, item) in arr.iter().enumerate() {
-        match item {
-            JsonValue::String(s) => out.push(s.clone()),
-            _ => return Err(format!("{what}[{idx}] must be a string")),
-        }
-    }
-    Ok(out)
-}
+use crate::json::parse_string_list;
 
 pub fn parse_rsi_cohort_import_json(input: &str) -> Result<RsiCohortImportSpec, String> {
     let root = parse_json(input)?;
@@ -956,10 +947,7 @@ pub fn parse_rsi_cohort_import_json(input: &str) -> Result<RsiCohortImportSpec, 
     Ok(spec)
 }
 
-fn fmt_str_array(items: &[String]) -> String {
-    let parts: Vec<String> = items.iter().map(|s| quoted(s)).collect();
-    format!("[{}]", parts.join(","))
-}
+use crate::json::fmt_str_array;
 
 fn record_input_json(rec: &RsiImportRecord) -> String {
     format!(

@@ -765,15 +765,13 @@ fn run_core_pass(
                 late_heldout_arrival_quarantined += 1;
             }
             EquivDisposition::QuarantinedCrossSplit
-        } else if rec.cost_units.is_none() {
-            EquivDisposition::UnknownCost
-        } else {
+        } else if let Some(cost_units) = rec.cost_units {
             let (canon_idx, _) = canonical_for_index[&i];
             if canon_idx == i {
                 selector_view.push(SelectorCandidateView {
                     record_id: rec.record_id.clone(),
                     domain: rec.domain.clone(),
-                    cost_units: rec.cost_units.expect("known cost"),
+                    cost_units,
                     cryptographic_content_hash: hashes[i].clone(),
                     canonical_normalized_key: rec.canonical_normalized_key.clone(),
                 });
@@ -782,6 +780,8 @@ fn run_core_pass(
                 canonical_of_cluster = Some(records[canon_idx].record_id.clone());
                 EquivDisposition::DuplicateNonCanonical
             }
+        } else {
+            EquivDisposition::UnknownCost
         };
 
         rows.push(QualifiedRowReceipt {
@@ -1117,10 +1117,7 @@ pub fn parse_equivalence_qualification_json(
     Ok(spec)
 }
 
-fn fmt_str_array(items: &[String]) -> String {
-    let parts: Vec<String> = items.iter().map(|s| quoted(s)).collect();
-    format!("[{}]", parts.join(","))
-}
+use crate::json::fmt_str_array;
 
 fn fmt_static_str_array(items: &[&str]) -> String {
     let parts: Vec<String> = items.iter().map(|s| quoted(s)).collect();
