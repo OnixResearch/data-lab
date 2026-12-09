@@ -113,6 +113,8 @@ pub enum ControlArmKind {
     Control,
     Ablation,
     Baseline,
+    ThetaDelta,
+    LinearDelta,
 }
 
 impl ControlArmKind {
@@ -124,12 +126,15 @@ impl ControlArmKind {
             Self::Control => "control",
             Self::Ablation => "ablation",
             Self::Baseline => "baseline",
+            Self::ThetaDelta => "theta_delta",
+            Self::LinearDelta => "linear_delta",
         }
     }
 }
 
 /// Bounded validated control-arm identifier (e.g. `frozen_G0`, `placebo_shuffled`,
-/// `placebo_wrong_route`, `control_*`, `ablation_*`, `baseline_*`).
+/// `placebo_shuffled_latent`, `theta_delta_refined`, `theta_delta_latent_midpoint`,
+/// `linear_delta_child`, `linear_midpoint`, `control_*`, `ablation_*`, `baseline_*`).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ControlArmId {
     label: String,
@@ -188,9 +193,19 @@ impl ControlArmId {
             ControlArmKind::Ablation
         } else if lower == "baseline" || has_prefixed_suffix("baseline") {
             ControlArmKind::Baseline
+        } else if has_prefixed_suffix("theta_delta") || has_prefixed_suffix("theta-delta") {
+            ControlArmKind::ThetaDelta
+        } else if has_prefixed_suffix("linear_delta")
+            || has_prefixed_suffix("linear-delta")
+            || lower == "linear_midpoint"
+            || lower == "linear-midpoint"
+            || has_prefixed_suffix("linear_midpoint")
+            || has_prefixed_suffix("linear-midpoint")
+        {
+            ControlArmKind::LinearDelta
         } else {
             return Err(format!(
-                "invalid control arm label {raw:?}; expected frozen_<suffix>, placebo[_<suffix>], control_<suffix>, ablation_<suffix>, or baseline[_<suffix>]"
+                "invalid control arm label {raw:?}; expected frozen_<suffix>, placebo[_<suffix>], control_<suffix>, ablation_<suffix>, baseline[_<suffix>], theta_delta_<suffix>, linear_delta_<suffix>, or linear_midpoint[_<suffix>]"
             ));
         };
 
@@ -3015,6 +3030,31 @@ mod tests {
             ),
             ("baseline", ControlArmKind::Baseline, "baseline"),
             ("baseline_g0", ControlArmKind::Baseline, "baseline_g0"),
+            (
+                "theta_delta_refined",
+                ControlArmKind::ThetaDelta,
+                "theta_delta_refined",
+            ),
+            (
+                "theta_delta_latent_midpoint",
+                ControlArmKind::ThetaDelta,
+                "theta_delta_latent_midpoint",
+            ),
+            (
+                "placebo_shuffled_latent",
+                ControlArmKind::Placebo,
+                "placebo_shuffled_latent",
+            ),
+            (
+                "linear_delta_child",
+                ControlArmKind::LinearDelta,
+                "linear_delta_child",
+            ),
+            (
+                "linear_midpoint",
+                ControlArmKind::LinearDelta,
+                "linear_midpoint",
+            ),
         ];
         for (raw, expected_kind, expected_label) in valid_cases {
             let parsed = ControlArmId::parse(raw)
@@ -3051,6 +3091,10 @@ mod tests {
             "eval_confirm",
             "lockbox",
             "random_arm",
+            "theta_delta",
+            "theta_delta_",
+            "linear_delta",
+            "linear_delta_",
         ];
         for raw in invalid_control_cases {
             assert!(

@@ -101,9 +101,14 @@ use data_lab::tagging_passes::{
     compare_tagging_passes, parse_tagging_passes_json, tagging_passes_input_json,
     tagging_passes_results_json, tagging_passes_summary_markdown,
 };
+use data_lab::theta_delta_lineage::{
+    audit_theta_delta_lineage, default_theta_delta_lineage_spec, parse_theta_delta_spec_json,
+    theta_delta_input_json, theta_delta_manifest_json, theta_delta_results_json,
+    theta_delta_summary_markdown, ThetaDeltaAuditPolicy, ThetaDeltaVerdict,
+};
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY\n  data-lab curate-noble-ssa-nwsp [--input FILE | [--dev FILE]... [--eval FILE]... [--anchor FILE]... [--lockbox FILE]...] [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab audit-multigen-lineage [--input FILE | [--gen G1=FILE|CONTROL=FILE]... [--control CONTROL=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY\n  data-lab curate-noble-ssa-nwsp [--input FILE | [--dev FILE]... [--eval FILE]... [--anchor FILE]... [--lockbox FILE]...] [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab audit-multigen-lineage [--input FILE | [--gen G1=FILE|CONTROL=FILE]... [--control CONTROL=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY\n  data-lab audit-theta-delta-lineage [--input FILE] [--min-refined-delta-bps BPS] [--min-midpoint-delta-bps BPS] [--require-unprojected-zero-solo-loss] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -197,6 +202,13 @@ enum Command {
         split_files: Vec<(LineageSplitKind, PathBuf)>,
         corpus_id: Option<String>,
         policy_override: Option<LineageAuditPolicy>,
+        out: PathBuf,
+    },
+    AuditThetaDeltaLineage {
+        input: Option<PathBuf>,
+        min_refined_delta_bps: Option<u32>,
+        min_midpoint_delta_bps: Option<u32>,
+        require_unprojected_zero_solo_loss: bool,
         out: PathBuf,
     },
 }
@@ -652,8 +664,81 @@ fn parse(args: &[String]) -> Result<Command, String> {
                 out: out_path,
             })
         }
+        [command, rest @ ..] if command == "audit-theta-delta-lineage" => {
+            let usage = "audit-theta-delta-lineage [--input FILE] [--min-refined-delta-bps BPS] [--min-midpoint-delta-bps BPS] [--require-unprojected-zero-solo-loss] --out NEW_DIRECTORY";
+            let mut input: Option<PathBuf> = None;
+            let mut min_refined_delta_bps: Option<u32> = None;
+            let mut min_midpoint_delta_bps: Option<u32> = None;
+            let mut require_unprojected_zero_solo_loss = false;
+            let mut out: Option<PathBuf> = None;
+            let mut i = 0;
+            while i < rest.len() {
+                let flag = rest[i].as_str();
+                if flag == "--require-unprojected-zero-solo-loss" {
+                    require_unprojected_zero_solo_loss = true;
+                    i += 1;
+                    continue;
+                }
+                let Some(val) = rest.get(i + 1) else {
+                    return Err(format!("missing value for {flag}; expected `{usage}`"));
+                };
+                if !valid_path_arg(val) {
+                    return Err(format!(
+                        "invalid argument for {flag}; expected `{usage}`"
+                    ));
+                }
+                match flag {
+                    "--out" => {
+                        if out.is_some() {
+                            return Err(format!("duplicate --out flag; expected `{usage}`"));
+                        }
+                        out = Some(PathBuf::from(val));
+                    }
+                    "--input" => {
+                        if input.is_some() {
+                            return Err(format!("duplicate --input flag; expected `{usage}`"));
+                        }
+                        input = Some(PathBuf::from(val));
+                    }
+                    "--min-refined-delta-bps" => {
+                        let bps = val.parse::<u32>().map_err(|_| {
+                            format!("invalid --min-refined-delta-bps {val:?}; expected 0..=10000")
+                        })?;
+                        if bps > 10_000 {
+                            return Err(format!(
+                                "invalid --min-refined-delta-bps {bps}; expected 0..=10000"
+                            ));
+                        }
+                        min_refined_delta_bps = Some(bps);
+                    }
+                    "--min-midpoint-delta-bps" => {
+                        let bps = val.parse::<u32>().map_err(|_| {
+                            format!("invalid --min-midpoint-delta-bps {val:?}; expected 0..=10000")
+                        })?;
+                        if bps > 10_000 {
+                            return Err(format!(
+                                "invalid --min-midpoint-delta-bps {bps}; expected 0..=10000"
+                            ));
+                        }
+                        min_midpoint_delta_bps = Some(bps);
+                    }
+                    _ => return Err(format!("unexpected flag {flag}; expected `{usage}`")),
+                }
+                i += 2;
+            }
+            let Some(out_path) = out else {
+                return Err(format!("missing required --out; expected `{usage}`"));
+            };
+            Ok(Command::AuditThetaDeltaLineage {
+                input,
+                min_refined_delta_bps,
+                min_midpoint_delta_bps,
+                require_unprojected_zero_solo_loss,
+                out: out_path,
+            })
+        }
         _ => Err(
-            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`, `compare-ontoaxiom`, `egglog-augment-and-parity-audit`, `curate-noble-ssa-nwsp`, `audit-multigen-lineage`) or `--help`"
+            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`, `compare-ontoaxiom`, `egglog-augment-and-parity-audit`, `curate-noble-ssa-nwsp`, `audit-multigen-lineage`, `audit-theta-delta-lineage`) or `--help`"
                 .into(),
         ),
     }
@@ -742,6 +827,19 @@ fn main() -> ExitCode {
             &split_files,
             corpus_id.as_deref(),
             policy_override,
+            &out,
+        ),
+        Command::AuditThetaDeltaLineage {
+            input,
+            min_refined_delta_bps,
+            min_midpoint_delta_bps,
+            require_unprojected_zero_solo_loss,
+            out,
+        } => run_audit_theta_delta_lineage(
+            input.as_deref(),
+            min_refined_delta_bps,
+            min_midpoint_delta_bps,
+            require_unprojected_zero_solo_loss,
             &out,
         ),
     };
@@ -1380,6 +1478,89 @@ fn run_audit_multigen_lineage(
                 report.family_imbalance_flags.len(),
                 report.within_generation_ssa_duplicates.len(),
                 report.within_control_arm_ssa_duplicates.len(),
+                details.join("; ")
+            ))
+        }
+    }
+}
+
+fn publish_theta_delta_artifacts(
+    path: &Path,
+    inputs: &str,
+    results: &str,
+    manifest: &str,
+    summary: &str,
+    emit_complete: bool,
+) -> Result<(), String> {
+    fs::create_dir(path)
+        .map_err(|e| format!("cannot create new output directory {}: {e}", path.display()))?;
+    for (name, content) in [
+        ("inputs.json", inputs),
+        ("results.json", results),
+        ("theta_delta_lineage_manifest.json", manifest),
+        ("summary.md", summary),
+    ] {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path.join(name))
+            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
+        file.write_all(content.as_bytes())
+            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
+    }
+    if emit_complete {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path.join("COMPLETE"))
+            .map_err(|e| format!("incomplete output at {}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn run_audit_theta_delta_lineage(
+    input_path: Option<&Path>,
+    min_refined_delta_bps: Option<u32>,
+    min_midpoint_delta_bps: Option<u32>,
+    require_unprojected_zero_solo_loss: bool,
+    out: &Path,
+) -> Result<String, String> {
+    let spec = if let Some(path) = input_path {
+        parse_theta_delta_spec_json(&read_bounded_corpus_utf8(path)?)?
+    } else {
+        default_theta_delta_lineage_spec()
+    };
+
+    let mut policy = ThetaDeltaAuditPolicy::default_strict();
+    if let Some(bps) = min_refined_delta_bps {
+        policy.min_refined_delta_cos = f64::from(bps) / 10_000.0;
+    }
+    if let Some(bps) = min_midpoint_delta_bps {
+        policy.min_midpoint_delta_cos = f64::from(bps) / 10_000.0;
+    }
+    policy.require_zero_solo_loss_on_unprojected = require_unprojected_zero_solo_loss;
+
+    let report = audit_theta_delta_lineage(&spec, policy)?;
+    let inputs = theta_delta_input_json(&spec);
+    let results = theta_delta_results_json(&report);
+    let manifest = theta_delta_manifest_json(&report);
+    let summary = theta_delta_summary_markdown(&report);
+    publish_theta_delta_artifacts(out, &inputs, &results, &manifest, &summary, report.passed)?;
+
+    match report.verdict {
+        ThetaDeltaVerdict::Pass => Ok(summary),
+        ThetaDeltaVerdict::FailClosed => {
+            let codes: Vec<&str> = report.violation_codes.iter().map(|c| c.as_str()).collect();
+            let details: Vec<String> = report
+                .violations
+                .iter()
+                .take(8)
+                .map(|v| format!("{}[{}]: {}", v.code.as_str(), v.arm_name, v.detail))
+                .collect();
+            Err(format!(
+                "FAIL_CLOSED[{}]: violations={}: {}",
+                codes.join(","),
+                report.violations.len(),
                 details.join("; ")
             ))
         }

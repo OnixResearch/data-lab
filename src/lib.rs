@@ -29,6 +29,7 @@ pub mod sha256;
 pub mod ssr_qualification;
 pub mod star_rtj;
 pub mod tagging_passes;
+pub mod theta_delta_lineage;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Split {
