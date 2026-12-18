@@ -650,9 +650,7 @@ impl CurationDerivationChainV1 {
 
         let mut partitions = BTreeMap::new();
         for split in CurationSplit::all() {
-            let mut items = split_items
-                .remove(&split)
-                .expect("all splits initialized");
+            let mut items = split_items.remove(&split).expect("all splits initialized");
             // Sort by (content_digest, record_id) so partition canonical digest is
             // order-invariant over equivalent surviving items.
             items.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
@@ -728,8 +726,13 @@ impl CurationDerivationChainV1 {
         );
 
         let stages = vec![stage1, stage2, stage3, stage4, stage5];
-        let chain_digest =
-            compute_chain_digest(&chain_id, &policy_digest, &stages, &partitions, &exclusion_accounting);
+        let chain_digest = compute_chain_digest(
+            &chain_id,
+            &policy_digest,
+            &stages,
+            &partitions,
+            &exclusion_accounting,
+        );
 
         Ok(Self {
             chain_id,
@@ -829,11 +832,8 @@ impl CurationDerivationChainV1 {
                     actual: stage.stage.name().into(),
                 });
             }
-            let recomputed_id = compute_stage_derivation_id(
-                stage.stage,
-                &stage.input_digest,
-                &stage.output_digest,
-            );
+            let recomputed_id =
+                compute_stage_derivation_id(stage.stage, &stage.input_digest, &stage.output_digest);
             if recomputed_id != stage.derivation_id {
                 return Err(CurationDerivationError::DigestIntegrityViolation {
                     stage: stage.stage.name().into(),
@@ -1001,7 +1001,10 @@ fn validate_records(records: &[RawExperienceRecord]) -> Result<(), CurationDeriv
         if rec.quality_score_bps > MAX_QUALITY_BPS {
             return Err(CurationDerivationError::InvalidRecord {
                 record_id: rec.record_id.clone(),
-                reason: format!("quality_score_bps {} exceeds {MAX_QUALITY_BPS}", rec.quality_score_bps),
+                reason: format!(
+                    "quality_score_bps {} exceeds {MAX_QUALITY_BPS}",
+                    rec.quality_score_bps
+                ),
             });
         }
     }
@@ -1225,8 +1228,9 @@ mod tests {
     fn clean_curation_derivation_chain_executes_all_five_stages_and_conserves_counts() {
         let policy = CurationFilterPolicy::default();
         let records = base_corpus();
-        let chain = CurationDerivationChainV1::derive("wave3-curation-v1", policy.clone(), &records)
-            .expect("clean curation should succeed");
+        let chain =
+            CurationDerivationChainV1::derive("wave3-curation-v1", policy.clone(), &records)
+                .expect("clean curation should succeed");
 
         assert_eq!(chain.stages.len(), 5);
         assert_eq!(
@@ -1310,7 +1314,11 @@ mod tests {
         assert!(rebased.rebuilt_splits.is_empty());
         assert_eq!(
             rebased.early_cutoff_splits,
-            vec![CurationSplit::Train, CurationSplit::Val, CurationSplit::Test]
+            vec![
+                CurationSplit::Train,
+                CurationSplit::Val,
+                CurationSplit::Test
+            ]
         );
         for split in CurationSplit::all() {
             assert_eq!(

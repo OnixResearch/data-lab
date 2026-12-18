@@ -5,6 +5,8 @@ edition = "2021"
 rust-version = "1.85"
 publish = false
 description = "Bounded comparative experiments in corpus curation and experience quality"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/OnixResearch/data-lab"
 
 [dependencies]
 

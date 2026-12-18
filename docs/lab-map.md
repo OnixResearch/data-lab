@@ -4,7 +4,7 @@ The labs separate research questions while consuming existing product and runtim
 
 | Lab | Research question |
 | --- | --- |
-| [Compiler Lab](https://github.com/brittonr/compiler-lab) | Which compiler transformations, validation methods and proof backends preserve behavior and improve results? |
+| [Compiler Lab](https://github.com/OnixResearch/compiler-lab) | Which compiler transformations, validation methods and proof backends preserve behavior and improve results? |
 | [Inference Lab](https://github.com/OnixResearch/inference-lab) | How do model execution, sampling, backend and serving choices behave under controlled measurements? |
 | [RSI Lab](https://github.com/OnixResearch/rsi-lab) | Which agent, learning, curriculum and replay changes improve independently checked outcomes? |
 | [Memory Lab](https://github.com/OnixResearch/memory-lab) | How do memory retrieval, correction, consolidation and forgetting policies compare? |
