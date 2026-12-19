@@ -1336,11 +1336,11 @@ pub fn audit_multigen_lineage(
         };
 
     for rec in &spec.records {
-        // Positional `RecordId` is intentionally NOT registered for `PriorExposed`
-        // because independent experimental waves legitimately reuse positional IDs
-        // (e.g. `dev_search_g1_0000`, `eval_confirm_0000`) while semantic scenario
-        // identity channels (`ContentSha256`, `Scope`, `DeclaredFingerprint`,
-        // `NormalizedPrompt`, `AlphaSsaSha256`) enforce strict 0% scenario reuse.
+        // Positional `RecordId` and path-shaped `Scope` are intentionally NOT registered
+        // for `PriorExposed` because independent experimental waves legitimately reuse
+        // positional slot IDs and scope paths (e.g. `dev_cgate_g1_0000`, `.../dev_cgate_g1_0000.py`),
+        // while semantic scenario identity channels (`ContentSha256`, `DeclaredFingerprint`,
+        // `NormalizedPrompt`, `AlphaSsaSha256`) enforce strict 0% cross-wave scenario reuse.
         if !rec.split.is_prior_exposed() {
             register_channel(
                 LeakageChannel::RecordId,
@@ -1348,6 +1348,9 @@ pub fn audit_multigen_lineage(
                 &rec.split,
                 &rec.id,
             );
+            if let Some(sc) = &rec.scope {
+                register_channel(LeakageChannel::Scope, sc.clone(), &rec.split, &rec.id);
+            }
         }
         register_channel(
             LeakageChannel::ContentSha256,
@@ -1355,9 +1358,6 @@ pub fn audit_multigen_lineage(
             &rec.split,
             &rec.id,
         );
-        if let Some(sc) = &rec.scope {
-            register_channel(LeakageChannel::Scope, sc.clone(), &rec.split, &rec.id);
-        }
         for fp in &rec.declared_fingerprints {
             register_channel(
                 LeakageChannel::DeclaredFingerprint,
@@ -3420,16 +3420,16 @@ mod tests {
 
     #[test]
     fn prior_exposed_cross_wave_audit_passes_disjoint_and_fails_closed_on_reuse() {
-        // Prior wave legitimately reuses positional IDs (`dev_0000`, `eval_0000`) and same families,
-        // and may omit `teacher_calls` without triggering false positives.
+        // Prior wave legitimately reuses positional IDs (`dev_0000`, `eval_0000`), positional
+        // `scope` paths, and same families, and may omit `teacher_calls` without false positives.
         let prior_jsonl = concat!(
-            r#"{"id":"dev_0000","family":"noble_t1_tlv","normalized_parent":"prior-fp-001","prompt":"Prior wave TLV prompt alpha=11"}"#,
+            r#"{"id":"dev_0000","family":"noble_t1_tlv","scope":"bench/noble_t1_tlv/dev_0000.py","normalized_parent":"prior-fp-001","prompt":"Prior wave TLV prompt alpha=11"}"#,
             "\n",
-            r#"{"id":"eval_0000","family":"noble_t2_gemv","normalized_parent":"prior-fp-002","prompt":"Prior wave GEMV prompt beta=22"}"#,
+            r#"{"id":"eval_0000","family":"noble_t2_gemv","scope":"bench/noble_t2_gemv/eval_0000.py","normalized_parent":"prior-fp-002","prompt":"Prior wave GEMV prompt beta=22"}"#,
             "\n"
         );
-        let g1_clean = r#"{"id":"dev_0000","family":"noble_t1_tlv","normalized_parent":"fresh-fp-101","teacher_calls":0,"prompt":"Fresh wave TLV prompt alpha=99"}"#;
-        let eval_clean = r#"{"id":"eval_0000","family":"noble_t2_gemv","normalized_parent":"fresh-fp-102","prompt":"Fresh wave GEMV prompt beta=88"}"#;
+        let g1_clean = r#"{"id":"dev_0000","family":"noble_t1_tlv","scope":"bench/noble_t1_tlv/dev_0000.py","normalized_parent":"fresh-fp-101","teacher_calls":0,"prompt":"Fresh wave TLV prompt alpha=99"}"#;
+        let eval_clean = r#"{"id":"eval_0000","family":"noble_t2_gemv","scope":"bench/noble_t2_gemv/eval_0000.py","normalized_parent":"fresh-fp-102","prompt":"Fresh wave GEMV prompt beta=88"}"#;
 
         let s_g1 = LineageSplitKind::MinedGeneration(GenerationId::new(1).unwrap());
         let (dp, rp) = ingest_lineage_dataset_text(
