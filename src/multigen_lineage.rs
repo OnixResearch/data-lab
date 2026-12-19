@@ -50,6 +50,7 @@ pub const DEFAULT_MIN_RECORDS_FOR_FAMILY_CHECK: usize = 2;
 
 pub const E_LINEAGE_HELDOUT_LEAKAGE: &str = "E_LINEAGE_HELDOUT_LEAKAGE";
 pub const E_LINEAGE_CROSS_HELDOUT_OVERLAP: &str = "E_LINEAGE_CROSS_HELDOUT_OVERLAP";
+pub const E_LINEAGE_PRIOR_EXPOSED_LEAK: &str = "E_LINEAGE_PRIOR_EXPOSED_LEAK";
 pub const E_LINEAGE_TEACHER_CONTAMINATION: &str = "E_LINEAGE_TEACHER_CONTAMINATION";
 pub const E_LINEAGE_CROSS_GEN_OVERLAP: &str = "E_LINEAGE_CROSS_GEN_OVERLAP";
 pub const E_LINEAGE_FAMILY_IMBALANCE: &str = "E_LINEAGE_FAMILY_IMBALANCE";
@@ -231,6 +232,7 @@ enum SplitRole<'a> {
     MinedGeneration(GenerationId),
     ControlArm(&'a ControlArmId),
     HeldOut,
+    PriorExposed,
 }
 
 /// Exhaustive split classification for multi-generation self-distillation audits.
@@ -241,6 +243,7 @@ pub enum LineageSplitKind {
     DevGuard,
     EvalConfirm,
     Lockbox,
+    PriorExposed,
 }
 
 impl LineageSplitKind {
@@ -252,14 +255,27 @@ impl LineageSplitKind {
             Self::DevGuard => "dev_guard".to_string(),
             Self::EvalConfirm => "eval_confirm".to_string(),
             Self::Lockbox => "lockbox".to_string(),
+            Self::PriorExposed => "prior_exposed".to_string(),
         }
     }
 
     #[must_use]
     pub const fn is_held_out(&self) -> bool {
         match self {
-            Self::MinedGeneration(_) | Self::ControlArm(_) => false,
+            Self::MinedGeneration(_) | Self::ControlArm(_) | Self::PriorExposed => false,
             Self::DevGuard | Self::EvalConfirm | Self::Lockbox => true,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_prior_exposed(&self) -> bool {
+        match self {
+            Self::PriorExposed => true,
+            Self::MinedGeneration(_)
+            | Self::ControlArm(_)
+            | Self::DevGuard
+            | Self::EvalConfirm
+            | Self::Lockbox => false,
         }
     }
 
@@ -267,7 +283,11 @@ impl LineageSplitKind {
     pub const fn is_control_arm(&self) -> bool {
         match self {
             Self::ControlArm(_) => true,
-            Self::MinedGeneration(_) | Self::DevGuard | Self::EvalConfirm | Self::Lockbox => false,
+            Self::MinedGeneration(_)
+            | Self::DevGuard
+            | Self::EvalConfirm
+            | Self::Lockbox
+            | Self::PriorExposed => false,
         }
     }
 
@@ -275,7 +295,11 @@ impl LineageSplitKind {
     pub const fn is_mined_generation(&self) -> bool {
         match self {
             Self::MinedGeneration(_) => true,
-            Self::ControlArm(_) | Self::DevGuard | Self::EvalConfirm | Self::Lockbox => false,
+            Self::ControlArm(_)
+            | Self::DevGuard
+            | Self::EvalConfirm
+            | Self::Lockbox
+            | Self::PriorExposed => false,
         }
     }
 
@@ -283,9 +307,11 @@ impl LineageSplitKind {
     pub const fn is_lockbox(&self) -> bool {
         match self {
             Self::Lockbox => true,
-            Self::MinedGeneration(_) | Self::ControlArm(_) | Self::DevGuard | Self::EvalConfirm => {
-                false
-            }
+            Self::MinedGeneration(_)
+            | Self::ControlArm(_)
+            | Self::DevGuard
+            | Self::EvalConfirm
+            | Self::PriorExposed => false,
         }
     }
 
@@ -293,7 +319,11 @@ impl LineageSplitKind {
     pub const fn generation(&self) -> Option<GenerationId> {
         match self {
             Self::MinedGeneration(g) => Some(*g),
-            Self::ControlArm(_) | Self::DevGuard | Self::EvalConfirm | Self::Lockbox => None,
+            Self::ControlArm(_)
+            | Self::DevGuard
+            | Self::EvalConfirm
+            | Self::Lockbox
+            | Self::PriorExposed => None,
         }
     }
 
@@ -301,7 +331,11 @@ impl LineageSplitKind {
     pub const fn control_arm(&self) -> Option<&ControlArmId> {
         match self {
             Self::ControlArm(c) => Some(c),
-            Self::MinedGeneration(_) | Self::DevGuard | Self::EvalConfirm | Self::Lockbox => None,
+            Self::MinedGeneration(_)
+            | Self::DevGuard
+            | Self::EvalConfirm
+            | Self::Lockbox
+            | Self::PriorExposed => None,
         }
     }
 
@@ -310,6 +344,7 @@ impl LineageSplitKind {
             Self::MinedGeneration(g) => SplitRole::MinedGeneration(*g),
             Self::ControlArm(c) => SplitRole::ControlArm(c),
             Self::DevGuard | Self::EvalConfirm | Self::Lockbox => SplitRole::HeldOut,
+            Self::PriorExposed => SplitRole::PriorExposed,
         }
     }
 
@@ -333,9 +368,10 @@ impl LineageSplitKind {
             "dev_guard" | "dev-guard" | "guard" => Ok(Self::DevGuard),
             "eval_confirm" | "eval-confirm" | "confirm" | "eval" | "val" => Ok(Self::EvalConfirm),
             "lockbox" | "blind_lockbox" | "blind-lockbox" | "test_lockbox" => Ok(Self::Lockbox),
+            "prior_exposed" | "prior-exposed" => Ok(Self::PriorExposed),
             _ => Self::parse_training_arm(raw).map_err(|_| {
                 format!(
-                    "invalid lineage split {raw:?}; expected G1..G{MAX_GENERATION_INDEX}, a control arm (frozen_*, placebo*, control_*, ablation_*, baseline*), dev_guard, eval_confirm, or lockbox"
+                    "invalid lineage split {raw:?}; expected G1..G{MAX_GENERATION_INDEX}, a control arm (frozen_*, placebo*, control_*, ablation_*, baseline*), dev_guard, eval_confirm, lockbox, or prior_exposed"
                 )
             }),
         }
@@ -411,6 +447,7 @@ impl LeakageChannel {
 pub enum ViolationCode {
     HeldOutLeakage,
     CrossHeldOutOverlap,
+    PriorExposedLeak,
     TeacherContamination,
     CrossGenerationOverlap,
     FamilyImbalance,
@@ -423,6 +460,7 @@ impl ViolationCode {
         match self {
             Self::HeldOutLeakage => E_LINEAGE_HELDOUT_LEAKAGE,
             Self::CrossHeldOutOverlap => E_LINEAGE_CROSS_HELDOUT_OVERLAP,
+            Self::PriorExposedLeak => E_LINEAGE_PRIOR_EXPOSED_LEAK,
             Self::TeacherContamination => E_LINEAGE_TEACHER_CONTAMINATION,
             Self::CrossGenerationOverlap => E_LINEAGE_CROSS_GEN_OVERLAP,
             Self::FamilyImbalance => E_LINEAGE_FAMILY_IMBALANCE,
@@ -691,6 +729,7 @@ pub struct LineageAuditRow {
     pub content_sha256: String,
     pub alpha_ssa_fingerprints: Vec<String>,
     pub held_out_leaked: bool,
+    pub prior_exposed_leaked: bool,
     pub cross_generation_overlapped: bool,
     pub within_generation_duplicate_of: Option<String>,
     pub teacher_contaminated: bool,
@@ -706,6 +745,7 @@ pub struct MultigenLineageAuditReport {
     pub violation_codes: Vec<ViolationCode>,
     pub zero_held_out_leakage: bool,
     pub zero_cross_held_out_overlap: bool,
+    pub zero_prior_exposed_leakage: bool,
     pub zero_cross_generation_overlap: bool,
     pub zero_teacher_contamination: bool,
     pub family_imbalance_flagged: bool,
@@ -713,6 +753,7 @@ pub struct MultigenLineageAuditReport {
     pub mined_generation_count: usize,
     pub control_arm_count: usize,
     pub held_out_split_count: usize,
+    pub prior_exposed_record_count: usize,
     pub sources: Vec<LineageSourceDigest>,
     pub generation_summaries: Vec<GenerationAuditSummary>,
     pub control_arm_summaries: Vec<ControlArmAuditSummary>,
@@ -720,6 +761,7 @@ pub struct MultigenLineageAuditReport {
     pub leakage_channel_counts: BTreeMap<LeakageChannel, usize>,
     pub held_out_leaks: Vec<HeldOutLeakViolation>,
     pub cross_held_out_overlaps: Vec<HeldOutLeakViolation>,
+    pub prior_exposed_leaks: Vec<HeldOutLeakViolation>,
     pub cross_generation_overlaps: Vec<CrossGenerationOverlap>,
     pub within_generation_ssa_duplicates: Vec<WithinGenerationSsaDuplicate>,
     pub within_control_arm_ssa_duplicates: Vec<WithinControlArmSsaDuplicate>,
@@ -817,6 +859,8 @@ fn record_from_json_object(
         "reference_fixed_sha256",
         "fixed_sha256",
         "sha256",
+        "normalized_parent",
+        "scenario_fingerprint",
     ] {
         if let Some(s) = obj.get(fp_key).and_then(FlexJson::as_str) {
             let t = s.trim();
@@ -1276,6 +1320,7 @@ pub fn audit_multigen_lineage(
     let mut gen_accs: BTreeMap<GenerationId, ArmAccumulator> = BTreeMap::new();
     let mut control_accs: BTreeMap<ControlArmId, ArmAccumulator> = BTreeMap::new();
     let mut held_out_accs: BTreeMap<LineageSplitKind, HeldOutAccumulator> = BTreeMap::new();
+    let mut prior_exposed_record_count: usize = 0;
     let mut rows: Vec<LineageAuditRow> = Vec::with_capacity(spec.records.len());
 
     let mut register_channel =
@@ -1291,12 +1336,19 @@ pub fn audit_multigen_lineage(
         };
 
     for rec in &spec.records {
-        register_channel(
-            LeakageChannel::RecordId,
-            rec.id.clone(),
-            &rec.split,
-            &rec.id,
-        );
+        // Positional `RecordId` is intentionally NOT registered for `PriorExposed`
+        // because independent experimental waves legitimately reuse positional IDs
+        // (e.g. `dev_search_g1_0000`, `eval_confirm_0000`) while semantic scenario
+        // identity channels (`ContentSha256`, `Scope`, `DeclaredFingerprint`,
+        // `NormalizedPrompt`, `AlphaSsaSha256`) enforce strict 0% scenario reuse.
+        if !rec.split.is_prior_exposed() {
+            register_channel(
+                LeakageChannel::RecordId,
+                rec.id.clone(),
+                &rec.split,
+                &rec.id,
+            );
+        }
         register_channel(
             LeakageChannel::ContentSha256,
             rec.content_sha256.clone(),
@@ -1325,12 +1377,14 @@ pub fn audit_multigen_lineage(
                 );
             }
         }
-        if let Some(fam) = &rec.family {
-            family_owners
-                .entry(fam.clone())
-                .or_default()
-                .entry(rec.split.clone())
-                .or_insert_with(|| rec.id.clone());
+        if !rec.split.is_prior_exposed() {
+            if let Some(fam) = &rec.family {
+                family_owners
+                    .entry(fam.clone())
+                    .or_default()
+                    .entry(rec.split.clone())
+                    .or_insert_with(|| rec.id.clone());
+            }
         }
 
         // Alpha-normalize every noble-ssa/0 block present in the record.
@@ -1360,60 +1414,64 @@ pub fn audit_multigen_lineage(
             );
         }
 
-        // Teacher contamination check (`teacher_calls != 0` always fails closed!).
+        // Teacher contamination check (`teacher_calls != 0` always fails closed on active-wave splits;
+        // `PriorExposed` historical manifests are exclusion references, not active training records).
         let mut teacher_contaminated = false;
-        match &rec.teacher_calls {
-            TeacherCallsObservation::Zero => {}
-            TeacherCallsObservation::NonZero(count) => {
-                teacher_contaminated = true;
-                teacher_contaminations.push(TeacherContaminationViolation {
-                    split: rec.split.clone(),
-                    record_id: rec.id.clone(),
-                    kind: TeacherContaminationKind::NonZeroCount,
-                    observed_value: count.to_string(),
-                    detail: format!(
-                        "record {}:{} reported teacher_calls={count} (strictly 0 required)",
-                        rec.split.label(),
-                        rec.id
-                    ),
-                });
-            }
-            TeacherCallsObservation::InvalidType(desc) => {
-                teacher_contaminated = true;
-                teacher_contaminations.push(TeacherContaminationViolation {
-                    split: rec.split.clone(),
-                    record_id: rec.id.clone(),
-                    kind: TeacherContaminationKind::InvalidType,
-                    observed_value: desc.clone(),
-                    detail: format!(
-                        "record {}:{} has non-integer teacher_calls ({desc})",
-                        rec.split.label(),
-                        rec.id
-                    ),
-                });
-            }
-            TeacherCallsObservation::Absent => {
-                let arm_kind_desc = match &rec.split {
-                    LineageSplitKind::MinedGeneration(_) => Some("mined generation"),
-                    LineageSplitKind::ControlArm(_) => Some("control arm"),
-                    LineageSplitKind::DevGuard
-                    | LineageSplitKind::EvalConfirm
-                    | LineageSplitKind::Lockbox => None,
-                };
-                if let Some(kind_desc) = arm_kind_desc {
-                    if policy.require_explicit_teacher_calls {
-                        teacher_contaminated = true;
-                        teacher_contaminations.push(TeacherContaminationViolation {
-                            split: rec.split.clone(),
-                            record_id: rec.id.clone(),
-                            kind: TeacherContaminationKind::MissingRequiredField,
-                            observed_value: "absent".to_string(),
-                            detail: format!(
-                                "{kind_desc} record {}:{} omitted required teacher_calls=0 field",
-                                rec.split.label(),
-                                rec.id
-                            ),
-                        });
+        if !rec.split.is_prior_exposed() {
+            match &rec.teacher_calls {
+                TeacherCallsObservation::Zero => {}
+                TeacherCallsObservation::NonZero(count) => {
+                    teacher_contaminated = true;
+                    teacher_contaminations.push(TeacherContaminationViolation {
+                        split: rec.split.clone(),
+                        record_id: rec.id.clone(),
+                        kind: TeacherContaminationKind::NonZeroCount,
+                        observed_value: count.to_string(),
+                        detail: format!(
+                            "record {}:{} reported teacher_calls={count} (strictly 0 required)",
+                            rec.split.label(),
+                            rec.id
+                        ),
+                    });
+                }
+                TeacherCallsObservation::InvalidType(desc) => {
+                    teacher_contaminated = true;
+                    teacher_contaminations.push(TeacherContaminationViolation {
+                        split: rec.split.clone(),
+                        record_id: rec.id.clone(),
+                        kind: TeacherContaminationKind::InvalidType,
+                        observed_value: desc.clone(),
+                        detail: format!(
+                            "record {}:{} has non-integer teacher_calls ({desc})",
+                            rec.split.label(),
+                            rec.id
+                        ),
+                    });
+                }
+                TeacherCallsObservation::Absent => {
+                    let arm_kind_desc = match &rec.split {
+                        LineageSplitKind::MinedGeneration(_) => Some("mined generation"),
+                        LineageSplitKind::ControlArm(_) => Some("control arm"),
+                        LineageSplitKind::DevGuard
+                        | LineageSplitKind::EvalConfirm
+                        | LineageSplitKind::Lockbox
+                        | LineageSplitKind::PriorExposed => None,
+                    };
+                    if let Some(kind_desc) = arm_kind_desc {
+                        if policy.require_explicit_teacher_calls {
+                            teacher_contaminated = true;
+                            teacher_contaminations.push(TeacherContaminationViolation {
+                                split: rec.split.clone(),
+                                record_id: rec.id.clone(),
+                                kind: TeacherContaminationKind::MissingRequiredField,
+                                observed_value: "absent".to_string(),
+                                detail: format!(
+                                    "{kind_desc} record {}:{} omitted required teacher_calls=0 field",
+                                    rec.split.label(),
+                                    rec.id
+                                ),
+                            });
+                        }
                     }
                 }
             }
@@ -1503,6 +1561,9 @@ pub fn audit_multigen_lineage(
                     acc.families.insert(fam.clone());
                 }
             }
+            LineageSplitKind::PriorExposed => {
+                prior_exposed_record_count += 1;
+            }
         }
 
         rows.push(LineageAuditRow {
@@ -1515,6 +1576,7 @@ pub fn audit_multigen_lineage(
             content_sha256: rec.content_sha256.clone(),
             alpha_ssa_fingerprints: rec_alpha_fps,
             held_out_leaked: false,
+            prior_exposed_leaked: false,
             cross_generation_overlapped: false,
             within_generation_duplicate_of: within_dup_of,
             teacher_contaminated,
@@ -1522,18 +1584,20 @@ pub fn audit_multigen_lineage(
     }
 
     // Evaluate cross-generation overlaps, held-out leaks, cross-held-out overlaps,
-    // and allowed matched-budget control-arm sharing against mined generations.
+    // prior-exposed leaks, and allowed matched-budget control-arm sharing against mined generations.
     let mut leakage_channel_counts: BTreeMap<LeakageChannel, usize> = LeakageChannel::all()
         .into_iter()
         .map(|c| (c, 0usize))
         .collect();
     let mut held_out_leaks: Vec<HeldOutLeakViolation> = Vec::new();
     let mut cross_held_out_overlaps: Vec<HeldOutLeakViolation> = Vec::new();
+    let mut prior_exposed_leaks: Vec<HeldOutLeakViolation> = Vec::new();
     let mut cross_generation_overlaps: Vec<CrossGenerationOverlap> = Vec::new();
     let mut control_shared_gen_overlaps: BTreeMap<ControlArmId, BTreeMap<String, usize>> =
         BTreeMap::new();
 
     let mut held_out_leaked_records: BTreeSet<(LineageSplitKind, String)> = BTreeSet::new();
+    let mut prior_exposed_leaked_records: BTreeSet<(LineageSplitKind, String)> = BTreeSet::new();
     let mut cross_gen_overlapped_records: BTreeSet<(LineageSplitKind, String)> = BTreeSet::new();
 
     for ((channel, key), owners) in &channel_owners {
@@ -1587,6 +1651,27 @@ pub fn audit_multigen_lineage(
                             right_split: rs.clone(),
                             right_record_id: rid.clone(),
                         });
+                    }
+                    (SplitRole::PriorExposed, SplitRole::MinedGeneration(_))
+                    | (SplitRole::MinedGeneration(_), SplitRole::PriorExposed)
+                    | (SplitRole::PriorExposed, SplitRole::ControlArm(_))
+                    | (SplitRole::ControlArm(_), SplitRole::PriorExposed)
+                    | (SplitRole::PriorExposed, SplitRole::HeldOut)
+                    | (SplitRole::HeldOut, SplitRole::PriorExposed) => {
+                        *leakage_channel_counts.entry(*channel).or_insert(0) += 1;
+                        prior_exposed_leaked_records.insert((ls.clone(), lid.clone()));
+                        prior_exposed_leaked_records.insert((rs.clone(), rid.clone()));
+                        prior_exposed_leaks.push(HeldOutLeakViolation {
+                            channel: *channel,
+                            key: key.clone(),
+                            left_split: ls.clone(),
+                            left_record_id: lid.clone(),
+                            right_split: rs.clone(),
+                            right_record_id: rid.clone(),
+                        });
+                    }
+                    (SplitRole::PriorExposed, SplitRole::PriorExposed) => {
+                        // Multiple historical prior-exposed manifests may overlap with each other.
                     }
                     (SplitRole::MinedGeneration(g), SplitRole::ControlArm(c))
                     | (SplitRole::ControlArm(c), SplitRole::MinedGeneration(g)) => {
@@ -1663,6 +1748,9 @@ pub fn audit_multigen_lineage(
     for row in &mut rows {
         if held_out_leaked_records.contains(&(row.split.clone(), row.id.clone())) {
             row.held_out_leaked = true;
+        }
+        if prior_exposed_leaked_records.contains(&(row.split.clone(), row.id.clone())) {
+            row.prior_exposed_leaked = true;
         }
         if cross_gen_overlapped_records.contains(&(row.split.clone(), row.id.clone())) {
             row.cross_generation_overlapped = true;
@@ -1797,6 +1885,7 @@ pub fn audit_multigen_lineage(
     // Compute exact violation codes & verdict.
     let zero_held_out_leakage = held_out_leaks.is_empty();
     let zero_cross_held_out_overlap = cross_held_out_overlaps.is_empty();
+    let zero_prior_exposed_leakage = prior_exposed_leaks.is_empty();
     let zero_cross_generation_overlap = cross_generation_overlaps.is_empty();
     let zero_teacher_contamination = teacher_contaminations.is_empty();
     let family_imbalance_flagged = !family_imbalance_flags.is_empty();
@@ -1809,6 +1898,9 @@ pub fn audit_multigen_lineage(
     }
     if !zero_cross_held_out_overlap {
         violation_codes.push(ViolationCode::CrossHeldOutOverlap);
+    }
+    if !zero_prior_exposed_leakage {
+        violation_codes.push(ViolationCode::PriorExposedLeak);
     }
     if !zero_teacher_contamination {
         violation_codes.push(ViolationCode::TeacherContamination);
@@ -1874,6 +1966,7 @@ pub fn audit_multigen_lineage(
         violation_codes,
         zero_held_out_leakage,
         zero_cross_held_out_overlap,
+        zero_prior_exposed_leakage,
         zero_cross_generation_overlap,
         zero_teacher_contamination,
         family_imbalance_flagged,
@@ -1881,6 +1974,7 @@ pub fn audit_multigen_lineage(
         mined_generation_count,
         control_arm_count,
         held_out_split_count,
+        prior_exposed_record_count,
         sources: spec.sources.clone(),
         generation_summaries,
         control_arm_summaries,
@@ -1888,6 +1982,7 @@ pub fn audit_multigen_lineage(
         leakage_channel_counts,
         held_out_leaks,
         cross_held_out_overlaps,
+        prior_exposed_leaks,
         cross_generation_overlaps,
         within_generation_ssa_duplicates,
         within_control_arm_ssa_duplicates,
@@ -2413,7 +2508,7 @@ pub fn parse_multigen_lineage_spec_json(input: &str) -> Result<MultigenLineageSp
 
 fn lineage_manifest_body_json(report: &MultigenLineageAuditReport) -> String {
     format!(
-        "{{\"schema\":{},\"package_version\":{},\"corpus_id\":{},\"policy\":{},\"verdict\":{},\"passed\":{},\"clean\":{},\"violation_codes\":{},\"zero_held_out_leakage\":{},\"held_out_leak_count\":{},\"zero_cross_held_out_overlap\":{},\"cross_held_out_overlap_count\":{},\"zero_cross_generation_overlap\":{},\"cross_generation_overlap_count\":{},\"within_generation_alpha_ssa_duplicate_count\":{},\"within_control_arm_alpha_ssa_duplicate_count\":{},\"zero_teacher_contamination\":{},\"teacher_contamination_count\":{},\"family_imbalance_flagged\":{},\"family_imbalance_flag_count\":{},\"total_records\":{},\"mined_generation_count\":{},\"control_arm_count\":{},\"held_out_split_count\":{},\"sources\":{},\"generation_summaries\":{},\"control_arm_summaries\":{},\"held_out_summaries\":{},\"leakage_channel_counts\":{},\"held_out_leaks\":{},\"cross_held_out_overlaps\":{},\"cross_generation_overlaps\":{},\"within_generation_ssa_duplicates\":{},\"within_control_arm_ssa_duplicates\":{},\"teacher_contaminations\":{},\"family_imbalance_flags\":{},\"corpus_fingerprint_sha256\":{}}}",
+        "{{\"schema\":{},\"package_version\":{},\"corpus_id\":{},\"policy\":{},\"verdict\":{},\"passed\":{},\"clean\":{},\"violation_codes\":{},\"zero_held_out_leakage\":{},\"held_out_leak_count\":{},\"zero_cross_held_out_overlap\":{},\"cross_held_out_overlap_count\":{},\"zero_prior_exposed_leakage\":{},\"prior_exposed_leak_count\":{},\"zero_cross_generation_overlap\":{},\"cross_generation_overlap_count\":{},\"within_generation_alpha_ssa_duplicate_count\":{},\"within_control_arm_alpha_ssa_duplicate_count\":{},\"zero_teacher_contamination\":{},\"teacher_contamination_count\":{},\"family_imbalance_flagged\":{},\"family_imbalance_flag_count\":{},\"total_records\":{},\"mined_generation_count\":{},\"control_arm_count\":{},\"held_out_split_count\":{},\"prior_exposed_record_count\":{},\"sources\":{},\"generation_summaries\":{},\"control_arm_summaries\":{},\"held_out_summaries\":{},\"leakage_channel_counts\":{},\"held_out_leaks\":{},\"cross_held_out_overlaps\":{},\"prior_exposed_leaks\":{},\"cross_generation_overlaps\":{},\"within_generation_ssa_duplicates\":{},\"within_control_arm_ssa_duplicates\":{},\"teacher_contaminations\":{},\"family_imbalance_flags\":{},\"corpus_fingerprint_sha256\":{}}}",
         quoted(MULTIGEN_MANIFEST_SCHEMA),
         quoted(env!("CARGO_PKG_VERSION")),
         quoted(&report.corpus_id),
@@ -2426,6 +2521,8 @@ fn lineage_manifest_body_json(report: &MultigenLineageAuditReport) -> String {
         report.held_out_leaks.len(),
         report.zero_cross_held_out_overlap,
         report.cross_held_out_overlaps.len(),
+        report.zero_prior_exposed_leakage,
+        report.prior_exposed_leaks.len(),
         report.zero_cross_generation_overlap,
         report.cross_generation_overlaps.len(),
         report.within_generation_ssa_duplicates.len(),
@@ -2438,6 +2535,7 @@ fn lineage_manifest_body_json(report: &MultigenLineageAuditReport) -> String {
         report.mined_generation_count,
         report.control_arm_count,
         report.held_out_split_count,
+        report.prior_exposed_record_count,
         format_sources_json(&report.sources),
         format_generation_summaries_json(&report.generation_summaries),
         format_control_arm_summaries_json(&report.control_arm_summaries),
@@ -2445,6 +2543,7 @@ fn lineage_manifest_body_json(report: &MultigenLineageAuditReport) -> String {
         format_channel_counts_json(&report.leakage_channel_counts),
         format_held_out_leaks_json(&report.held_out_leaks),
         format_cross_held_out_json(&report.cross_held_out_overlaps),
+        format_held_out_leaks_json(&report.prior_exposed_leaks),
         format_cross_gen_overlaps_json(&report.cross_generation_overlaps),
         format_within_gen_dups_json(&report.within_generation_ssa_duplicates),
         format_within_control_arm_dups_json(&report.within_control_arm_ssa_duplicates),
@@ -2476,7 +2575,7 @@ pub fn multigen_lineage_results_json(report: &MultigenLineageAuditReport) -> Str
         .map(|r| {
             let alphas: Vec<String> = r.alpha_ssa_fingerprints.iter().map(|h| quoted(h)).collect();
             format!(
-                "{{\"id\":{},\"split\":{},\"source_label\":{},\"family\":{},\"provenance\":{},\"teacher_calls\":{},\"content_sha256\":{},\"alpha_ssa_fingerprints\":[{}],\"held_out_leaked\":{},\"cross_generation_overlapped\":{},\"within_generation_duplicate_of\":{},\"teacher_contaminated\":{}}}",
+                "{{\"id\":{},\"split\":{},\"source_label\":{},\"family\":{},\"provenance\":{},\"teacher_calls\":{},\"content_sha256\":{},\"alpha_ssa_fingerprints\":[{}],\"held_out_leaked\":{},\"prior_exposed_leaked\":{},\"cross_generation_overlapped\":{},\"within_generation_duplicate_of\":{},\"teacher_contaminated\":{}}}",
                 quoted(&r.id),
                 quoted(&r.split.label()),
                 quoted(&r.source_label),
@@ -2486,6 +2585,7 @@ pub fn multigen_lineage_results_json(report: &MultigenLineageAuditReport) -> Str
                 quoted(&r.content_sha256),
                 alphas.join(","),
                 r.held_out_leaked,
+                r.prior_exposed_leaked,
                 r.cross_generation_overlapped,
                 opt_quoted(r.within_generation_duplicate_of.as_deref()),
                 r.teacher_contaminated
@@ -2494,7 +2594,7 @@ pub fn multigen_lineage_results_json(report: &MultigenLineageAuditReport) -> Str
         .collect();
 
     format!(
-        "{{\"schema\":{},\"package_version\":{},\"corpus_id\":{},\"policy\":{},\"verdict\":{},\"passed\":{},\"clean\":{},\"violation_codes\":{},\"zero_held_out_leakage\":{},\"held_out_leak_count\":{},\"zero_cross_held_out_overlap\":{},\"cross_held_out_overlap_count\":{},\"zero_cross_generation_overlap\":{},\"cross_generation_overlap_count\":{},\"within_generation_alpha_ssa_duplicate_count\":{},\"within_control_arm_alpha_ssa_duplicate_count\":{},\"zero_teacher_contamination\":{},\"teacher_contamination_count\":{},\"family_imbalance_flagged\":{},\"family_imbalance_flag_count\":{},\"total_records\":{},\"mined_generation_count\":{},\"control_arm_count\":{},\"held_out_split_count\":{},\"sources\":{},\"generation_summaries\":{},\"control_arm_summaries\":{},\"held_out_summaries\":{},\"leakage_channel_counts\":{},\"held_out_leaks\":{},\"cross_held_out_overlaps\":{},\"cross_generation_overlaps\":{},\"within_generation_ssa_duplicates\":{},\"within_control_arm_ssa_duplicates\":{},\"teacher_contaminations\":{},\"family_imbalance_flags\":{},\"corpus_fingerprint_sha256\":{},\"manifest_sha256\":{},\"rows\":[{}]}}\n",
+        "{{\"schema\":{},\"package_version\":{},\"corpus_id\":{},\"policy\":{},\"verdict\":{},\"passed\":{},\"clean\":{},\"violation_codes\":{},\"zero_held_out_leakage\":{},\"held_out_leak_count\":{},\"zero_cross_held_out_overlap\":{},\"cross_held_out_overlap_count\":{},\"zero_prior_exposed_leakage\":{},\"prior_exposed_leak_count\":{},\"zero_cross_generation_overlap\":{},\"cross_generation_overlap_count\":{},\"within_generation_alpha_ssa_duplicate_count\":{},\"within_control_arm_alpha_ssa_duplicate_count\":{},\"zero_teacher_contamination\":{},\"teacher_contamination_count\":{},\"family_imbalance_flagged\":{},\"family_imbalance_flag_count\":{},\"total_records\":{},\"mined_generation_count\":{},\"control_arm_count\":{},\"held_out_split_count\":{},\"prior_exposed_record_count\":{},\"sources\":{},\"generation_summaries\":{},\"control_arm_summaries\":{},\"held_out_summaries\":{},\"leakage_channel_counts\":{},\"held_out_leaks\":{},\"cross_held_out_overlaps\":{},\"prior_exposed_leaks\":{},\"cross_generation_overlaps\":{},\"within_generation_ssa_duplicates\":{},\"within_control_arm_ssa_duplicates\":{},\"teacher_contaminations\":{},\"family_imbalance_flags\":{},\"corpus_fingerprint_sha256\":{},\"manifest_sha256\":{},\"rows\":[{}]}}\n",
         quoted(MULTIGEN_REPORT_SCHEMA),
         quoted(env!("CARGO_PKG_VERSION")),
         quoted(&report.corpus_id),
@@ -2507,6 +2607,8 @@ pub fn multigen_lineage_results_json(report: &MultigenLineageAuditReport) -> Str
         report.held_out_leaks.len(),
         report.zero_cross_held_out_overlap,
         report.cross_held_out_overlaps.len(),
+        report.zero_prior_exposed_leakage,
+        report.prior_exposed_leaks.len(),
         report.zero_cross_generation_overlap,
         report.cross_generation_overlaps.len(),
         report.within_generation_ssa_duplicates.len(),
@@ -2519,6 +2621,7 @@ pub fn multigen_lineage_results_json(report: &MultigenLineageAuditReport) -> Str
         report.mined_generation_count,
         report.control_arm_count,
         report.held_out_split_count,
+        report.prior_exposed_record_count,
         format_sources_json(&report.sources),
         format_generation_summaries_json(&report.generation_summaries),
         format_control_arm_summaries_json(&report.control_arm_summaries),
@@ -2526,6 +2629,7 @@ pub fn multigen_lineage_results_json(report: &MultigenLineageAuditReport) -> Str
         format_channel_counts_json(&report.leakage_channel_counts),
         format_held_out_leaks_json(&report.held_out_leaks),
         format_held_out_leaks_json(&report.cross_held_out_overlaps),
+        format_held_out_leaks_json(&report.prior_exposed_leaks),
         format_cross_gen_overlaps_json(&report.cross_generation_overlaps),
         format_within_gen_dups_json(&report.within_generation_ssa_duplicates),
         format_within_control_arm_dups_json(&report.within_control_arm_ssa_duplicates),
@@ -2539,7 +2643,7 @@ pub fn multigen_lineage_results_json(report: &MultigenLineageAuditReport) -> Str
 
 pub fn multigen_lineage_summary_markdown(report: &MultigenLineageAuditReport) -> String {
     let mut text = format!(
-        "# Data Lab Multi-Generation Self-Distillation Lineage & Contamination Report\n\n- **Corpus ID:** `{}`\n- **Verdict:** `{}` (`passed = {}`, `clean = {}`)\n- **Held-Out Leakage Violations:** `{}` (`zero_held_out_leakage = {}`)\n- **Cross-Held-Out Overlap Violations:** `{}` (`zero_cross_held_out_overlap = {}`)\n- **Cross-Generation Overlap Violations:** `{}` (`zero_cross_generation_overlap = {}`)\n- **Within-Generation Alpha-SSA Duplicates:** `{}`\n- **Within-Control-Arm Alpha-SSA Duplicates:** `{}`\n- **Teacher Contamination (`teacher_calls != 0`):** `{}` (`zero_teacher_contamination = {}`)\n- **Family Imbalance Flags (`> {} bps`):** `{}`\n- **Total Records Audited:** `{}` (`{} mined generation(s)`, `{} control arm(s)`, `{} held-out split(s)`)\n- **Corpus Fingerprint SHA-256:** `{}`\n- **Sealed Manifest SHA-256:** `{}`\n",
+        "# Data Lab Multi-Generation Self-Distillation Lineage & Contamination Report\n\n- **Corpus ID:** `{}`\n- **Verdict:** `{}` (`passed = {}`, `clean = {}`)\n- **Held-Out Leakage Violations:** `{}` (`zero_held_out_leakage = {}`)\n- **Cross-Held-Out Overlap Violations:** `{}` (`zero_cross_held_out_overlap = {}`)\n- **Prior-Exposed Leakage Violations:** `{}` (`zero_prior_exposed_leakage = {}`, `{} prior-exposed reference record(s)`)\n- **Cross-Generation Overlap Violations:** `{}` (`zero_cross_generation_overlap = {}`)\n- **Within-Generation Alpha-SSA Duplicates:** `{}`\n- **Within-Control-Arm Alpha-SSA Duplicates:** `{}`\n- **Teacher Contamination (`teacher_calls != 0`):** `{}` (`zero_teacher_contamination = {}`)\n- **Family Imbalance Flags (`> {} bps`):** `{}`\n- **Total Records Audited:** `{}` (`{} mined generation(s)`, `{} control arm(s)`, `{} held-out split(s)`, `{} prior-exposed record(s)`)\n- **Corpus Fingerprint SHA-256:** `{}`\n- **Sealed Manifest SHA-256:** `{}`\n",
         report.corpus_id,
         report.verdict.as_str(),
         report.passed,
@@ -2548,6 +2652,9 @@ pub fn multigen_lineage_summary_markdown(report: &MultigenLineageAuditReport) ->
         report.zero_held_out_leakage,
         report.cross_held_out_overlaps.len(),
         report.zero_cross_held_out_overlap,
+        report.prior_exposed_leaks.len(),
+        report.zero_prior_exposed_leakage,
+        report.prior_exposed_record_count,
         report.cross_generation_overlaps.len(),
         report.zero_cross_generation_overlap,
         report.within_generation_ssa_duplicates.len(),
@@ -2560,6 +2667,7 @@ pub fn multigen_lineage_summary_markdown(report: &MultigenLineageAuditReport) ->
         report.mined_generation_count,
         report.control_arm_count,
         report.held_out_split_count,
+        report.prior_exposed_record_count,
         report.corpus_fingerprint_sha256,
         report.manifest_sha256,
     );
@@ -2651,6 +2759,22 @@ pub fn multigen_lineage_summary_markdown(report: &MultigenLineageAuditReport) ->
     if !report.cross_held_out_overlaps.is_empty() {
         text.push_str("\n## Cross-Held-Out Overlap Violations (FAIL-CLOSED)\n\n");
         for v in &report.cross_held_out_overlaps {
+            let _ = writeln!(
+                text,
+                "- `{}` collision on `{}` between `{}:{}` and `{}:{}`",
+                v.channel.as_str(),
+                v.key,
+                v.left_split.label(),
+                v.left_record_id,
+                v.right_split.label(),
+                v.right_record_id
+            );
+        }
+    }
+
+    if !report.prior_exposed_leaks.is_empty() {
+        text.push_str("\n## Prior-Exposed Leakage Violations (FAIL-CLOSED)\n\n");
+        for v in &report.prior_exposed_leaks {
             let _ = writeln!(
                 text,
                 "- `{}` collision on `{}` between `{}:{}` and `{}:{}`",
@@ -3292,5 +3416,88 @@ mod tests {
             report.within_control_arm_ssa_duplicates[0].duplicate_record_id,
             "fg0-dup"
         );
+    }
+
+    #[test]
+    fn prior_exposed_cross_wave_audit_passes_disjoint_and_fails_closed_on_reuse() {
+        // Prior wave legitimately reuses positional IDs (`dev_0000`, `eval_0000`) and same families,
+        // and may omit `teacher_calls` without triggering false positives.
+        let prior_jsonl = concat!(
+            r#"{"id":"dev_0000","family":"noble_t1_tlv","normalized_parent":"prior-fp-001","prompt":"Prior wave TLV prompt alpha=11"}"#,
+            "\n",
+            r#"{"id":"eval_0000","family":"noble_t2_gemv","normalized_parent":"prior-fp-002","prompt":"Prior wave GEMV prompt beta=22"}"#,
+            "\n"
+        );
+        let g1_clean = r#"{"id":"dev_0000","family":"noble_t1_tlv","normalized_parent":"fresh-fp-101","teacher_calls":0,"prompt":"Fresh wave TLV prompt alpha=99"}"#;
+        let eval_clean = r#"{"id":"eval_0000","family":"noble_t2_gemv","normalized_parent":"fresh-fp-102","prompt":"Fresh wave GEMV prompt beta=88"}"#;
+
+        let s_g1 = LineageSplitKind::MinedGeneration(GenerationId::new(1).unwrap());
+        let (dp, rp) = ingest_lineage_dataset_text(
+            "prior_v1.jsonl",
+            LineageSplitKind::PriorExposed,
+            prior_jsonl,
+        )
+        .unwrap();
+        let (dg, rg) = ingest_lineage_dataset_text("g1.jsonl", s_g1.clone(), g1_clean).unwrap();
+        let (de, re) =
+            ingest_lineage_dataset_text("eval.jsonl", LineageSplitKind::EvalConfirm, eval_clean)
+                .unwrap();
+
+        let mut recs = Vec::new();
+        recs.extend(rp);
+        recs.extend(rg);
+        recs.extend(re);
+
+        let mut policy = LineageAuditPolicy::default_strict();
+        policy.require_explicit_teacher_calls = true;
+
+        let spec = MultigenLineageSpec {
+            corpus_id: "cross-wave-clean".into(),
+            policy,
+            sources: vec![dp, dg, de],
+            records: recs,
+        };
+        let report = audit_multigen_lineage(&spec).unwrap();
+        assert!(report.passed);
+        assert_eq!(report.verdict, AuditVerdict::Pass);
+        assert!(report.zero_prior_exposed_leakage);
+        assert_eq!(report.prior_exposed_record_count, 2);
+        assert!(report.prior_exposed_leaks.is_empty());
+        assert!(report.zero_teacher_contamination);
+
+        // Spec round-trip with PriorExposed must be deterministic.
+        let serialized = multigen_lineage_input_json(&spec);
+        let reparsed = parse_multigen_lineage_spec_json(&serialized).unwrap();
+        assert_eq!(spec, reparsed);
+        assert_eq!(
+            report.manifest_sha256,
+            audit_multigen_lineage(&reparsed).unwrap().manifest_sha256
+        );
+
+        // Negative control: inject a fresh EVAL record colliding with prior_exposed via `normalized_parent`.
+        let leaked_eval = r#"{"id":"eval_9999","family":"noble_t2_gemv","normalized_parent":"prior-fp-002","prompt":"Different text same normalized_parent"}"#;
+        let (dl, rl) = ingest_lineage_dataset_text(
+            "eval_leaked.jsonl",
+            LineageSplitKind::EvalConfirm,
+            leaked_eval,
+        )
+        .unwrap();
+        let mut bad_spec = spec;
+        bad_spec.sources.push(dl);
+        bad_spec.records.extend(rl);
+
+        let bad_report = audit_multigen_lineage(&bad_spec).unwrap();
+        assert!(!bad_report.passed);
+        assert_eq!(bad_report.verdict, AuditVerdict::FailClosed);
+        assert!(!bad_report.zero_prior_exposed_leakage);
+        assert!(bad_report
+            .violation_codes
+            .contains(&ViolationCode::PriorExposedLeak));
+        assert_eq!(bad_report.prior_exposed_leaks.len(), 1);
+        assert_eq!(
+            bad_report.prior_exposed_leaks[0].channel,
+            LeakageChannel::DeclaredFingerprint
+        );
+        assert!(bad_report.rows.iter().any(|r| r.prior_exposed_leaked));
     }
 }

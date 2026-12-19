@@ -423,7 +423,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
             })
         }
         [command, rest @ ..] if command == "audit-multigen-lineage" => {
-            let usage = "audit-multigen-lineage [--input FILE | [--gen G1=FILE|CONTROL=FILE]... [--control CONTROL=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY";
+            let usage = "audit-multigen-lineage [--input FILE | [--gen G1=FILE|CONTROL=FILE]... [--control CONTROL=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]... [--prior-exposed FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY";
             let mut input: Option<PathBuf> = None;
             let mut split_files: Vec<(LineageSplitKind, PathBuf)> = Vec::new();
             let mut corpus_id: Option<String> = None;
@@ -540,13 +540,16 @@ fn parse(args: &[String]) -> Result<Command, String> {
                     "--lockbox" => {
                         split_files.push((LineageSplitKind::Lockbox, PathBuf::from(val)));
                     }
+                    "--prior-exposed" => {
+                        split_files.push((LineageSplitKind::PriorExposed, PathBuf::from(val)));
+                    }
                     _ => return Err(format!("unexpected flag {flag}; expected `{usage}`")),
                 }
                 i += 2;
             }
             if input.is_some() && !split_files.is_empty() {
                 return Err(format!(
-                    "--input cannot be combined with --gen/--control/--dev-guard/--eval-confirm/--lockbox; expected `{usage}`"
+                    "--input cannot be combined with --gen/--control/--dev-guard/--eval-confirm/--lockbox/--prior-exposed; expected `{usage}`"
                 ));
             }
             let validated_policy = policy.validate()?;
@@ -1346,6 +1349,17 @@ fn run_audit_multigen_lineage(
                     d.alpha_ssa_sha256
                 ));
             }
+            for v in report.prior_exposed_leaks.iter().take(6) {
+                details.push(format!(
+                    "PRIOR_EXPOSED[{}] key={} ({}:{} <-> {}:{})",
+                    v.channel.as_str(),
+                    v.key,
+                    v.left_split.label(),
+                    v.left_record_id,
+                    v.right_split.label(),
+                    v.right_record_id
+                ));
+            }
             for d in report.within_control_arm_ssa_duplicates.iter().take(4) {
                 details.push(format!(
                     "WITHIN_CONTROL_DUP[{}] {} -> {} (alpha={})",
@@ -1356,10 +1370,11 @@ fn run_audit_multigen_lineage(
                 ));
             }
             Err(format!(
-                "FAIL_CLOSED[{}]: held_out_leaks={}, cross_held_out={}, cross_gen={}, teacher_contam={}, family_imbalance={}, within_gen_dups={}, within_control_dups={}: {}",
+                "FAIL_CLOSED[{}]: held_out_leaks={}, cross_held_out={}, prior_exposed={}, cross_gen={}, teacher_contam={}, family_imbalance={}, within_gen_dups={}, within_control_dups={}: {}",
                 codes.join(","),
                 report.held_out_leaks.len(),
                 report.cross_held_out_overlaps.len(),
+                report.prior_exposed_leaks.len(),
                 report.cross_generation_overlaps.len(),
                 report.teacher_contaminations.len(),
                 report.family_imbalance_flags.len(),
@@ -1901,6 +1916,8 @@ mod tests {
                 "confirm.jsonl".into(),
                 "--lockbox".into(),
                 "lb.json".into(),
+                "--prior-exposed".into(),
+                "prior_v1.jsonl".into(),
                 "--strict-family-balance".into(),
                 "--out".into(),
                 "out-dir".into(),
@@ -1933,6 +1950,10 @@ mod tests {
                         PathBuf::from("confirm.jsonl")
                     ),
                     (LineageSplitKind::Lockbox, PathBuf::from("lb.json")),
+                    (
+                        LineageSplitKind::PriorExposed,
+                        PathBuf::from("prior_v1.jsonl")
+                    ),
                 ],
                 corpus_id: None,
                 policy_override: Some(LineageAuditPolicy {
