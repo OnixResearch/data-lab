@@ -268,15 +268,43 @@ pub fn lint_noble_sft_record(record: &SftRecordInput) -> Vec<SftLintFinding> {
                 }
                 if let Some((for_var, for_rhs)) = parse_for_loop_var_and_rhs(next_clean) {
                     if for_var == var && !contains_word(for_rhs, var) {
-                        findings.push(SftLintFinding {
-                            record_id: record.record_id.clone(),
-                            code: SftLintViolationCode::DeadShadowedForInit,
-                            line: line_no,
-                            detail: format!(
-                                "dead `let mut {var}` immediately shadowed by `for {var} in ...` on line {}",
-                                next_idx + 1
-                            ),
-                        });
+                        // Scan past the `for` block's matching closing brace; only flag if `var`
+                        // is NOT referenced anywhere after the `for` block (exact parity with
+                        // `strip_dead_shadowed_for_inits` in rsi-lab).
+                        let mut depth: i32 = 0;
+                        let mut saw_open = false;
+                        let mut after_for = next_idx + 1;
+                        let mut scan = next_idx;
+                        while scan < lines.len() {
+                            let sc = strip_line_comment(lines[scan]);
+                            for ch in sc.bytes() {
+                                if ch == b'{' {
+                                    depth += 1;
+                                    saw_open = true;
+                                } else if ch == b'}' {
+                                    depth -= 1;
+                                }
+                            }
+                            if saw_open && depth <= 0 {
+                                after_for = scan + 1;
+                                break;
+                            }
+                            scan += 1;
+                        }
+                        let used_after = lines[after_for..]
+                            .iter()
+                            .any(|tail| contains_word(strip_line_comment(tail), var));
+                        if !used_after {
+                            findings.push(SftLintFinding {
+                                record_id: record.record_id.clone(),
+                                code: SftLintViolationCode::DeadShadowedForInit,
+                                line: line_no,
+                                detail: format!(
+                                    "dead `let mut {var}` immediately shadowed by `for {var} in ...` on line {}",
+                                    next_idx + 1
+                                ),
+                            });
+                        }
                     }
                 }
                 break;
@@ -767,10 +795,16 @@ mod tests {
             completion: "pub fn g(n: u64) -> i64 {\n    let mut j: u64 = n;\n    for j in 0u64..j {\n        let _x = j;\n    }\n    return n as i64;\n}".to_string(),
             rejected: None,
         };
+        let safe_post_loop = SftRecordInput {
+            record_id: "post-loop".to_string(),
+            completion: "pub fn h(n: u64) -> i64 {\n    let mut j: u64 = 7u64;\n    for j in 0u64..n {\n        let _x = j;\n    }\n    return j as i64;\n}".to_string(),
+            rejected: None,
+        };
         let r1 = lint_noble_sft_record(&poisoned);
         assert_eq!(r1.len(), 1);
         assert_eq!(r1[0].code, SftLintViolationCode::DeadShadowedForInit);
         assert!(lint_noble_sft_record(&safe_self_ref).is_empty());
+        assert!(lint_noble_sft_record(&safe_post_loop).is_empty());
     }
 
     #[test]
