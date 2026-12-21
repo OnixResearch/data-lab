@@ -54,6 +54,10 @@ use data_lab::multigen_lineage::{
     multigen_lineage_summary_markdown, parse_multigen_lineage_spec_json, AuditVerdict,
     ControlArmId, LineageAuditPolicy, LineageSplitKind, MultigenLineageSpec,
 };
+use data_lab::noble_sft_hygiene::{
+    SftHygieneVerdict, lint_noble_sft_corpus, parse_sft_corpus_jsonl_or_json,
+    sft_hygiene_results_json, sft_hygiene_summary_markdown,
+};
 use data_lab::noble_ssa_nwsp::{
     audit_noble_ssa_nwsp, default_noble_ssa_nwsp_spec, ingest_dataset_text,
     noble_ssa_nwsp_curation_manifest_json, noble_ssa_nwsp_input_json, noble_ssa_nwsp_results_json,
@@ -108,7 +112,7 @@ use data_lab::theta_delta_lineage::{
 };
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY\n  data-lab curate-noble-ssa-nwsp [--input FILE | [--dev FILE]... [--eval FILE]... [--anchor FILE]... [--lockbox FILE]...] [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab audit-multigen-lineage [--input FILE | [--gen G1=FILE|CONTROL=FILE]... [--control CONTROL=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY\n  data-lab audit-theta-delta-lineage [--input FILE] [--min-refined-delta-bps BPS] [--min-midpoint-delta-bps BPS] [--require-unprojected-zero-solo-loss] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY\n  data-lab curate-noble-ssa-nwsp [--input FILE | [--dev FILE]... [--eval FILE]... [--anchor FILE]... [--lockbox FILE]...] [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab audit-multigen-lineage [--input FILE | [--gen G1=FILE|CONTROL=FILE]... [--control CONTROL=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY\n  data-lab audit-theta-delta-lineage [--input FILE] [--min-refined-delta-bps BPS] [--min-midpoint-delta-bps BPS] [--require-unprojected-zero-solo-loss] --out NEW_DIRECTORY\n  data-lab lint-noble-sft --input FILE [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -209,6 +213,11 @@ enum Command {
         min_refined_delta_bps: Option<u32>,
         min_midpoint_delta_bps: Option<u32>,
         require_unprojected_zero_solo_loss: bool,
+        out: PathBuf,
+    },
+    LintNobleSft {
+        input: PathBuf,
+        corpus_id: Option<String>,
         out: PathBuf,
     },
 }
@@ -641,8 +650,59 @@ fn parse(args: &[String]) -> Result<Command, String> {
                 out: out_path,
             })
         }
+        [command, rest @ ..] if command == "lint-noble-sft" => {
+            let usage = "lint-noble-sft --input FILE [--corpus-id ID] --out NEW_DIRECTORY";
+            let mut input: Option<PathBuf> = None;
+            let mut corpus_id: Option<String> = None;
+            let mut out: Option<PathBuf> = None;
+            let mut i = 0;
+            while i < rest.len() {
+                let flag = rest[i].as_str();
+                let Some(val) = rest.get(i + 1) else {
+                    return Err(format!("missing value for {flag}; expected `{usage}`"));
+                };
+                if !valid_path_arg(val) {
+                    return Err(format!(
+                        "invalid argument for {flag}; expected `{usage}`"
+                    ));
+                }
+                match flag {
+                    "--input" => {
+                        if input.is_some() {
+                            return Err(format!("duplicate --input flag; expected `{usage}`"));
+                        }
+                        input = Some(PathBuf::from(val));
+                    }
+                    "--corpus-id" => {
+                        if corpus_id.is_some() {
+                            return Err(format!("duplicate --corpus-id flag; expected `{usage}`"));
+                        }
+                        corpus_id = Some(val.clone());
+                    }
+                    "--out" => {
+                        if out.is_some() {
+                            return Err(format!("duplicate --out flag; expected `{usage}`"));
+                        }
+                        out = Some(PathBuf::from(val));
+                    }
+                    _ => return Err(format!("unexpected flag {flag}; expected `{usage}`")),
+                }
+                i += 2;
+            }
+            let Some(input_path) = input else {
+                return Err(format!("missing required --input; expected `{usage}`"));
+            };
+            let Some(out_path) = out else {
+                return Err(format!("missing required --out; expected `{usage}`"));
+            };
+            Ok(Command::LintNobleSft {
+                input: input_path,
+                corpus_id,
+                out: out_path,
+            })
+        }
         _ => Err(
-            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`, `compare-ontoaxiom`, `egglog-augment-and-parity-audit`, `curate-noble-ssa-nwsp`, `audit-multigen-lineage`, `audit-theta-delta-lineage`) or `--help`"
+            "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`, `compare-ontoaxiom`, `egglog-augment-and-parity-audit`, `curate-noble-ssa-nwsp`, `audit-multigen-lineage`, `audit-theta-delta-lineage`, `lint-noble-sft`) or `--help`"
                 .into(),
         ),
     }
@@ -746,6 +806,11 @@ fn main() -> ExitCode {
             require_unprojected_zero_solo_loss,
             &out,
         ),
+        Command::LintNobleSft {
+            input,
+            corpus_id,
+            out,
+        } => run_lint_noble_sft(&input, corpus_id.as_deref(), &out),
     };
     match outcome {
         Ok(summary) => {
@@ -1449,6 +1514,62 @@ fn run_audit_theta_delta_lineage(
                 "FAIL_CLOSED[{}]: violations={}: {}",
                 codes.join(","),
                 report.violations.len(),
+                details.join("; ")
+            ))
+        }
+    }
+}
+
+fn run_lint_noble_sft(
+    input_path: &Path,
+    corpus_id_override: Option<&str>,
+    out: &Path,
+) -> Result<String, String> {
+    let raw = read_bounded_corpus_utf8(input_path)?;
+    let records = parse_sft_corpus_jsonl_or_json(&raw)?;
+    let corpus_id = corpus_id_override
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            input_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("noble_sft_corpus")
+                .to_string()
+        });
+    let report = lint_noble_sft_corpus(&corpus_id, &records)?;
+    let inputs = format!(
+        "{{\"schema\":\"data-lab.lint-noble-sft.inputs.v1\",\"corpus_id\":{},\"record_count\":{}}}\n",
+        quoted(&corpus_id),
+        records.len()
+    );
+    let results = sft_hygiene_results_json(&report);
+    let summary = sft_hygiene_summary_markdown(&report);
+    let passed = report.verdict == SftHygieneVerdict::Pass;
+    publish_named_artifacts(
+        out,
+        &[
+            ("inputs.json", &inputs),
+            ("results.json", &results),
+            ("summary.md", &summary),
+        ],
+        passed,
+    )?;
+
+    match report.verdict {
+        SftHygieneVerdict::Pass => Ok(summary),
+        SftHygieneVerdict::FailClosed => {
+            let codes: Vec<&str> = report.counts_by_code.keys().map(String::as_str).collect();
+            let details: Vec<String> = report
+                .findings
+                .iter()
+                .take(8)
+                .map(|f| format!("{}[{}:L{}]: {}", f.code.as_str(), f.record_id, f.line, f.detail))
+                .collect();
+            Err(format!(
+                "FAIL_CLOSED[{}]: failed_records={}/{}: {}",
+                codes.join(","),
+                report.failed_records,
+                report.total_records,
                 details.join("; ")
             ))
         }

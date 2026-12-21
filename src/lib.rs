@@ -18,6 +18,7 @@ pub mod json;
 pub mod learner_cohorts;
 pub mod marin_mochi;
 pub mod multigen_lineage;
+pub mod noble_sft_hygiene;
 pub mod noble_ssa_nwsp;
 pub mod ontoaxiom;
 pub mod replay;
