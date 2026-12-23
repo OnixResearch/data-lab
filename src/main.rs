@@ -30,6 +30,10 @@ use data_lab::equivalence::{
     equivalence_qualification_summary_markdown, parse_equivalence_qualification_json,
     qualify_equivalence_keys,
 };
+use data_lab::frontier_novelty::{
+    audit_frontier_novelty, frontier_novelty_results_json, frontier_novelty_summary_markdown,
+    parse_frontier_spec_items, FrontierAuditVerdict, FrontierNoveltyPolicy,
+};
 use data_lab::hris_ontology::{
     compare_hris_ontology, hris_ontology_input_json, hris_ontology_results_json,
     hris_ontology_summary_markdown, parse_hris_ontology_json,
@@ -112,7 +116,7 @@ use data_lab::theta_delta_lineage::{
 };
 use data_lab::{compare, fixture, ArmResult, Record, Scenario};
 
-const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY\n  data-lab curate-noble-ssa-nwsp [--input FILE | [--dev FILE]... [--eval FILE]... [--anchor FILE]... [--lockbox FILE]...] [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab audit-multigen-lineage [--input FILE | [--gen G1=FILE|CONTROL=FILE]... [--control CONTROL=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY\n  data-lab audit-theta-delta-lineage [--input FILE] [--min-refined-delta-bps BPS] [--min-midpoint-delta-bps BPS] [--require-unprojected-zero-solo-loss] --out NEW_DIRECTORY\n  data-lab lint-noble-sft --input FILE [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
+const HELP: &str = "Data Lab: bounded corpus-curation and research cohort experiments\n\nUsage:\n  data-lab benchmark --out NEW_DIRECTORY\n  data-lab audit-rsi-splits [--manifest FILE] --out NEW_DIRECTORY\n  data-lab compare-target-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-replay-policies [--input FILE] --out NEW_DIRECTORY\n  data-lab import-rsi-cohort [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-learner-cohorts [--input FILE] --out NEW_DIRECTORY\n  data-lab account-experience-costs [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-equivalence-keys [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-hris-ontology [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-repo-survey [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-drifting-distillation [--input FILE] --out NEW_DIRECTORY\n  data-lab evaluate-selfplay-pretraining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-relational-incontext [--input FILE] --out NEW_DIRECTORY\n  data-lab import-jev-decisions [--input FILE] --out NEW_DIRECTORY\n  data-lab import-marin-mochi [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-tagging-passes [--input FILE] --out NEW_DIRECTORY\n  data-lab qualify-ssr [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-rollout-chaining [--input FILE] --out NEW_DIRECTORY\n  data-lab compare-ontoaxiom [--input FILE] --out NEW_DIRECTORY\n  data-lab egglog-augment-and-parity-audit --enable-experiment [--input FILE] --out NEW_DIRECTORY\n  data-lab curate-noble-ssa-nwsp [--input FILE | [--dev FILE]... [--eval FILE]... [--anchor FILE]... [--lockbox FILE]...] [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab audit-multigen-lineage [--input FILE | [--gen G1=FILE|CONTROL=FILE]... [--control CONTROL=FILE]... [--dev-guard FILE]... [--eval-confirm FILE]... [--lockbox FILE]...] [--corpus-id ID] [--max-family-share-bps BPS] [--require-teacher-calls] [--strict-family-balance] [--strict-within-gen-dups] [--forbid-heldout-family-overlap] [--allow-cross-gen-overlap] --out NEW_DIRECTORY\n  data-lab audit-theta-delta-lineage [--input FILE] [--min-refined-delta-bps BPS] [--min-midpoint-delta-bps BPS] [--require-unprojected-zero-solo-loss] --out NEW_DIRECTORY\n  data-lab lint-noble-sft --input FILE [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab audit-frontier-novelty --candidate FILE [--prior-frontier FILE]... [--heldout FILE]... [--max-prior-cosine-bps BPS] [--max-heldout-cosine-bps BPS] [--max-within-cosine-bps BPS] [--min-accepted N] [--corpus-id ID] --out NEW_DIRECTORY\n  data-lab --help\n\nThe output directory must not exist; its parent must exist.\nWrites inputs.json, results.json, summary.md, then an empty COMPLETE marker.\nAuthored units are experiment accounting units; no learner, database, LLM, or GPU execution runs in Data Lab.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -217,6 +221,14 @@ enum Command {
     },
     LintNobleSft {
         input: PathBuf,
+        corpus_id: Option<String>,
+        out: PathBuf,
+    },
+    AuditFrontierNovelty {
+        candidate: PathBuf,
+        prior_files: Vec<PathBuf>,
+        heldout_files: Vec<PathBuf>,
+        policy: FrontierNoveltyPolicy,
         corpus_id: Option<String>,
         out: PathBuf,
     },
@@ -701,6 +713,96 @@ fn parse(args: &[String]) -> Result<Command, String> {
                 out: out_path,
             })
         }
+        [cmd, rest @ ..] if cmd == "audit-frontier-novelty" => {
+            let usage = "data-lab audit-frontier-novelty --candidate FILE [--prior-frontier FILE]... [--heldout FILE]... [--max-prior-cosine-bps BPS] [--max-heldout-cosine-bps BPS] [--max-within-cosine-bps BPS] [--min-accepted N] [--corpus-id ID] --out NEW_DIRECTORY";
+            let mut candidate: Option<PathBuf> = None;
+            let mut prior_files: Vec<PathBuf> = Vec::new();
+            let mut heldout_files: Vec<PathBuf> = Vec::new();
+            let mut policy = FrontierNoveltyPolicy::default();
+            let mut corpus_id: Option<String> = None;
+            let mut out: Option<PathBuf> = None;
+            let mut i = 0usize;
+            while i < rest.len() {
+                let flag = rest[i].as_str();
+                let Some(val) = rest.get(i + 1) else {
+                    return Err(format!("missing value for {flag}; expected `{usage}`"));
+                };
+                match flag {
+                    "--candidate" => {
+                        if candidate.is_some() {
+                            return Err(format!("duplicate --candidate flag; expected `{usage}`"));
+                        }
+                        if !valid_path_arg(val) {
+                            return Err(format!("invalid path for --candidate; expected `{usage}`"));
+                        }
+                        candidate = Some(PathBuf::from(val));
+                    }
+                    "--prior-frontier" => {
+                        if !valid_path_arg(val) {
+                            return Err(format!("invalid path for --prior-frontier; expected `{usage}`"));
+                        }
+                        prior_files.push(PathBuf::from(val));
+                    }
+                    "--heldout" => {
+                        if !valid_path_arg(val) {
+                            return Err(format!("invalid path for --heldout; expected `{usage}`"));
+                        }
+                        heldout_files.push(PathBuf::from(val));
+                    }
+                    "--max-prior-cosine-bps" => {
+                        policy.max_prior_cosine_bps = val
+                            .parse()
+                            .map_err(|_| format!("invalid --max-prior-cosine-bps `{val}`"))?;
+                    }
+                    "--max-heldout-cosine-bps" => {
+                        policy.max_heldout_cosine_bps = val
+                            .parse()
+                            .map_err(|_| format!("invalid --max-heldout-cosine-bps `{val}`"))?;
+                    }
+                    "--max-within-cosine-bps" => {
+                        policy.max_within_cosine_bps = val
+                            .parse()
+                            .map_err(|_| format!("invalid --max-within-cosine-bps `{val}`"))?;
+                    }
+                    "--min-accepted" => {
+                        policy.min_accepted_candidates = val
+                            .parse()
+                            .map_err(|_| format!("invalid --min-accepted `{val}`"))?;
+                    }
+                    "--corpus-id" => {
+                        if corpus_id.is_some() {
+                            return Err(format!("duplicate --corpus-id flag; expected `{usage}`"));
+                        }
+                        corpus_id = Some(val.clone());
+                    }
+                    "--out" => {
+                        if out.is_some() {
+                            return Err(format!("duplicate --out flag; expected `{usage}`"));
+                        }
+                        if !valid_path_arg(val) {
+                            return Err(format!("invalid path for --out; expected `{usage}`"));
+                        }
+                        out = Some(PathBuf::from(val));
+                    }
+                    _ => return Err(format!("unexpected flag {flag}; expected `{usage}`")),
+                }
+                i += 2;
+            }
+            let Some(candidate_path) = candidate else {
+                return Err(format!("missing required --candidate; expected `{usage}`"));
+            };
+            let Some(out_path) = out else {
+                return Err(format!("missing required --out; expected `{usage}`"));
+            };
+            Ok(Command::AuditFrontierNovelty {
+                candidate: candidate_path,
+                prior_files,
+                heldout_files,
+                policy,
+                corpus_id,
+                out: out_path,
+            })
+        }
         _ => Err(
             "expected a valid data-lab subcommand (`benchmark`, `audit-rsi-splits`, `compare-target-cohorts`, `compare-replay-policies`, `import-rsi-cohort`, `compare-learner-cohorts`, `account-experience-costs`, `qualify-equivalence-keys`, `compare-hris-ontology`, `compare-repo-survey`, `evaluate-drifting-distillation`, `evaluate-selfplay-pretraining`, `compare-relational-incontext`, `import-jev-decisions`, `import-marin-mochi`, `compare-tagging-passes`, `qualify-ssr`, `compare-rollout-chaining`, `compare-ontoaxiom`, `egglog-augment-and-parity-audit`, `curate-noble-ssa-nwsp`, `audit-multigen-lineage`, `audit-theta-delta-lineage`, `lint-noble-sft`) or `--help`"
                 .into(),
@@ -811,6 +913,21 @@ fn main() -> ExitCode {
             corpus_id,
             out,
         } => run_lint_noble_sft(&input, corpus_id.as_deref(), &out),
+        Command::AuditFrontierNovelty {
+            candidate,
+            prior_files,
+            heldout_files,
+            policy,
+            corpus_id,
+            out,
+        } => run_audit_frontier_novelty(
+            &candidate,
+            &prior_files,
+            &heldout_files,
+            policy,
+            corpus_id.as_deref(),
+            &out,
+        ),
     };
     match outcome {
         Ok(summary) => {
@@ -1573,6 +1690,77 @@ fn run_lint_noble_sft(
                 details.join("; ")
             ))
         }
+    }
+}
+
+fn run_audit_frontier_novelty(
+    candidate_path: &Path,
+    prior_files: &[PathBuf],
+    heldout_files: &[PathBuf],
+    policy: FrontierNoveltyPolicy,
+    corpus_id_override: Option<&str>,
+    out: &Path,
+) -> Result<String, String> {
+    let cand_raw = read_bounded_corpus_utf8(candidate_path)?;
+    let candidates = parse_frontier_spec_items(&cand_raw, "candidate")?;
+    let mut prior_items = Vec::new();
+    for p in prior_files {
+        let raw = read_bounded_corpus_utf8(p)?;
+        prior_items.extend(parse_frontier_spec_items(&raw, "prior")?);
+    }
+    let mut heldout_items = Vec::new();
+    for h in heldout_files {
+        let raw = read_bounded_corpus_utf8(h)?;
+        heldout_items.extend(parse_frontier_spec_items(&raw, "heldout")?);
+    }
+    let corpus_id = corpus_id_override
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            candidate_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("frontier_novelty")
+                .to_string()
+        });
+    let report = audit_frontier_novelty(
+        &corpus_id,
+        &prior_items,
+        &heldout_items,
+        &candidates,
+        policy,
+    );
+    let inputs = format!(
+        "{{\"schema\":\"data-lab.audit-frontier-novelty.inputs.v1\",\"corpus_id\":{},\"prior_count\":{},\"heldout_count\":{},\"candidate_count\":{},\"max_prior_cosine_bps\":{},\"max_heldout_cosine_bps\":{},\"max_within_cosine_bps\":{},\"min_accepted\":{}}}\n",
+        quoted(&corpus_id),
+        prior_items.len(),
+        heldout_items.len(),
+        candidates.len(),
+        policy.max_prior_cosine_bps,
+        policy.max_heldout_cosine_bps,
+        policy.max_within_cosine_bps,
+        policy.min_accepted_candidates,
+    );
+    let results = frontier_novelty_results_json(&report);
+    let summary = frontier_novelty_summary_markdown(&report);
+    let passed = report.verdict == FrontierAuditVerdict::Pass;
+    publish_named_artifacts(
+        out,
+        &[
+            ("inputs.json", &inputs),
+            ("results.json", &results),
+            ("summary.md", &summary),
+        ],
+        passed,
+    )?;
+    match report.verdict {
+        FrontierAuditVerdict::Pass => Ok(summary),
+        FrontierAuditVerdict::FailClosed => Err(format!(
+            "frontier novelty FAIL_CLOSED: accepted={} < min_accepted={} (rejected={}, heldout_collisions={})",
+            report.accepted_count,
+            policy.min_accepted_candidates,
+            report.rejected_count,
+            report.heldout_collision_count,
+        )),
     }
 }
 

@@ -12,6 +12,7 @@ pub mod fixture;
 pub mod fixture_batch2;
 pub mod fixture_batch3;
 pub mod fixture_batch4;
+pub mod frontier_novelty;
 pub mod hris_ontology;
 pub mod jev_decisions;
 pub mod json;
