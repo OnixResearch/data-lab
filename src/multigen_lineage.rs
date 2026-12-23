@@ -42,8 +42,8 @@ pub const MULTIGEN_MANIFEST_SCHEMA: &str = "data-lab.multigen-lineage-manifest.v
 
 pub const MAX_GENERATION_INDEX: u32 = 64;
 pub const MAX_CONTROL_ARM_LABEL_BYTES: usize = 64;
-pub const MAX_MULTIGEN_RECORDS: usize = 16_384;
-pub const MAX_MULTIGEN_SOURCES: usize = 128;
+pub const MAX_MULTIGEN_RECORDS: usize = 65_536;
+pub const MAX_MULTIGEN_SOURCES: usize = 1_024;
 pub const MAX_SPEC_JSON_NODES: usize = 524_288;
 pub const DEFAULT_MAX_FAMILY_SHARE_BPS: u32 = 5_000;
 pub const DEFAULT_MIN_RECORDS_FOR_FAMILY_CHECK: usize = 2;
@@ -3499,5 +3499,70 @@ mod tests {
             LeakageChannel::DeclaredFingerprint
         );
         assert!(bad_report.rows.iter().any(|r| r.prior_exposed_leaked));
+    }
+
+    #[test]
+    fn long_campaign_over_128_prior_exposed_sources_succeeds_and_bound_still_enforced() {
+        let mut sources = Vec::with_capacity(132);
+        let mut records = Vec::with_capacity(132);
+        for i in 0..130usize {
+            let line = format!(
+                r#"{{"id":"prior_{i:03}","family":"noble_t1_ct_fold","normalized_parent":"prior-fp-{i:03}","prompt":"Prior wave {i}"}}"#
+            );
+            let (d, r) = ingest_lineage_dataset_text(
+                &format!("prior_{i:03}.jsonl"),
+                LineageSplitKind::PriorExposed,
+                &line,
+            )
+            .unwrap();
+            sources.push(d);
+            records.extend(r);
+        }
+        let s_g1 = LineageSplitKind::MinedGeneration(GenerationId::new(1).unwrap());
+        let (dg, rg) = ingest_lineage_dataset_text(
+            "g1.jsonl",
+            s_g1,
+            r#"{"id":"g1_0001","family":"noble_t1_ct_fold","teacher_calls":0,"normalized_parent":"g1-fp-001","prompt":"Fresh G1 task"}"#,
+        )
+        .unwrap();
+        let (de, re) = ingest_lineage_dataset_text(
+            "eval.jsonl",
+            LineageSplitKind::EvalConfirm,
+            r#"{"id":"eval_0001","family":"noble_t2_gemv","normalized_parent":"eval-fp-001","prompt":"Fresh EVAL task"}"#,
+        )
+        .unwrap();
+        sources.push(dg);
+        sources.push(de);
+        records.extend(rg);
+        records.extend(re);
+
+        let spec = MultigenLineageSpec {
+            corpus_id: "long-campaign-132-sources".into(),
+            policy: LineageAuditPolicy::default_strict(),
+            sources: sources.clone(),
+            records,
+        };
+        let report = audit_multigen_lineage(&spec).unwrap();
+        assert!(report.passed);
+        assert_eq!(report.prior_exposed_record_count, 130);
+
+        // Bound must still fail closed above MAX_MULTIGEN_SOURCES.
+        let template = sources[0].clone();
+        let overflow_sources = (0..=MAX_MULTIGEN_SOURCES)
+            .map(|_| template.clone())
+            .collect();
+        let overflow_spec = MultigenLineageSpec {
+            corpus_id: "overflow-sources".into(),
+            policy: LineageAuditPolicy::default_strict(),
+            sources: overflow_sources,
+            records: Vec::new(),
+        };
+        let err = audit_multigen_lineage(&overflow_spec).unwrap_err();
+        assert!(
+            err.contains(&format!(
+                "source count exceeds maximum bound ({MAX_MULTIGEN_SOURCES})"
+            )),
+            "unexpected error: {err}"
+        );
     }
 }
